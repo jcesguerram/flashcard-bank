@@ -41,8 +41,7 @@ export interface Settings {
   newPrefix: string;
   lastNote: string;
   fields: FieldNames;
-  showMap: boolean;
-  mapExpanded: boolean;
+  listLayout: "list" | "map"; // the card list as rows, or as a map of the cards' concepts
   density: "compact" | "expanded";
   open: SectionState;
   lastSection: Record<string, SectionRef>; // per note: the section new cards last went into
@@ -70,8 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fields: { ...DEFAULT_FIELDS },
   anki: { ...DEFAULT_ANKI },
   ankiMap: {},
-  showMap: false,
-  mapExpanded: false,
+  listLayout: "list",
   density: "compact",
   open: { ...DEFAULT_OPEN },
   lastSection: {},
@@ -132,7 +130,11 @@ export class CardStore {
   byPath = new Map<string, Card[]>();
   private listeners: (() => void)[] = [];
   private incoming: Map<string, string[]> | null = null;
-  private conceptIdx: { byCard: Map<string, Concept[]>; byConcept: Map<string, { concept: Concept; cards: string[] }> } | null = null;
+  private conceptIdx: {
+    byCard: Map<string, Concept[]>;
+    byConcept: Map<string, { concept: Concept; cards: string[] }>;
+    sides: Map<string, { q: Concept[]; a: Concept[] }>;
+  } | null = null;
   private notifySoon = debounce(() => this.listeners.forEach((l) => l()), 150, true);
 
   private changed(): void {
@@ -299,6 +301,11 @@ export class CardStore {
     return this.conceptIndex().byCard.get(cardKey(c)) || [];
   }
 
+  /** A card's concepts by side: linked in the question, and linked only in the answer (the parts of the question's). */
+  sidesOf(c: Card): { q: Concept[]; a: Concept[] } {
+    return this.conceptIndex().sides.get(cardKey(c)) || { q: [], a: [] };
+  }
+
   /** Every concept with the keys of the cards that mention it. */
   allConcepts(): { concept: Concept; cards: string[] }[] {
     return Array.from(this.conceptIndex().byConcept.values());
@@ -317,17 +324,20 @@ export class CardStore {
     if (this.conceptIdx) return this.conceptIdx;
     const byCard = new Map<string, Concept[]>();
     const byConcept = new Map<string, { concept: Concept; cards: string[] }>();
+    const sides = new Map<string, { q: Concept[]; a: Concept[] }>();
     for (const c of this.all()) {
       const k = cardKey(c);
       const list = this.conceptsInText(c.q, c.a, c.path);
       byCard.set(k, list);
+      const q = this.conceptsInText(c.q, "", c.path);
+      sides.set(k, { q, a: this.conceptsInText("", c.a, c.path).filter((x) => !q.some((y) => y.key === x.key)) });
       for (const con of list) {
         const e = byConcept.get(con.key) || { concept: con, cards: [] };
         e.cards.push(k);
         byConcept.set(con.key, e);
       }
     }
-    this.conceptIdx = { byCard, byConcept };
+    this.conceptIdx = { byCard, byConcept, sides };
     return this.conceptIdx;
   }
 

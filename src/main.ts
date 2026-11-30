@@ -114,11 +114,15 @@ export default class FlashcardBankPlugin extends Plugin {
       fields?: Partial<FieldNames> & { topic?: string };
       inheritTopic?: unknown;
       mode?: unknown;
+      showMap?: unknown;
+      mapExpanded?: unknown;
     };
     const data = ((await this.loadData()) ?? {}) as Stored;
-    // Settings of features that no longer exist (topics, nesting, outline mode).
+    // Settings of features that no longer exist (topics, nesting, outline mode, the map under the list).
     delete data.inheritTopic;
     delete data.mode;
+    delete data.showMap;
+    delete data.mapExpanded;
     const fields = { ...(data.fields || {}) };
     delete fields.topic;
     this.settings = {
@@ -128,6 +132,7 @@ export default class FlashcardBankPlugin extends Plugin {
       anki: { ...DEFAULT_ANKI, ...(data.anki || {}) },
       ankiMap: data.ankiMap || {},
       density: data.density === "expanded" ? "expanded" : "compact",
+      listLayout: data.listLayout === "map" ? "map" : "list",
       open: { ...DEFAULT_OPEN, ...(data.open || {}) },
       lastSection: { ...(data.lastSection || {}) },
     };

@@ -36,8 +36,9 @@
 .bt-crumbs-home.is-link:hover { color: var(--text-accent); }
 .bt-crumbs-sep { color: var(--text-faint); }
 .bt-crumbs-here { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-crumbs-step { color: var(--text-muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 2em; }
+.bt-crumbs-step:hover { color: var(--text-accent); }
 .bt-head-tools { display: flex; gap: 2px; }
-.bt-map-btn.is-active { color: var(--text-accent); background: var(--bt-tint); }
 .bt-anki-btn.is-busy { color: var(--text-accent); cursor: default; }
 .bt-anki-btn.is-busy svg { animation: bt-spin 1.2s linear infinite; }
 @keyframes bt-spin { to { transform: rotate(360deg); } }
@@ -89,7 +90,8 @@
   padding: 8px;
   background: var(--background-secondary);
 }
-.bt-body.has-editor { grid-template-columns: 210px minmax(0, 1fr) minmax(320px, 400px); }
+/* The editor gives up some width on smaller screens, so a tree or map beside it keeps room. */
+.bt-body.has-editor { grid-template-columns: 210px minmax(0, 1fr) minmax(300px, min(400px, 32%)); }
 .bt-tree-col, .bt-list-col, .bt-editor, .bt-page {
   min-height: 0;
   overflow-y: auto;
@@ -99,11 +101,8 @@
 }
 .bt-editor, .bt-page { display: none; }
 .bt-body.has-editor .bt-editor { display: block; }
-/* A concept page replaces the list and the editor. */
-.bt-body.has-page,
-.bt-body.has-page.has-editor { grid-template-columns: 210px minmax(0, 1fr); }
-.bt-body.has-page .bt-list-col,
-.bt-body.has-page .bt-editor { display: none; }
+/* A concept in its tree, or a card's map, takes the list's place; the editor stays beside it. */
+.bt-body.has-page .bt-list-col { display: none; }
 .bt-body.has-page .bt-page { display: block; }
 
 /* Narrow: one panel at a time, without the gaps. The editor (with a back button) replaces the list. */
@@ -112,14 +111,15 @@
 .bt-body.bt-narrow > .bt-editor, .bt-body.bt-narrow > .bt-page { border-radius: 0; border-width: 0; }
 .bt-body.bt-narrow > .bt-tree-col { border-right-width: 1px; }
 .bt-body.bt-narrow,
-.bt-body.bt-narrow.has-editor,
 .bt-body.bt-narrow.has-page { grid-template-columns: 150px minmax(0, 1fr); }
-.bt-body.bt-narrow.has-editor:not(.has-page) { grid-template-columns: minmax(0, 1fr); }
-.bt-body.bt-narrow.has-editor:not(.has-page) .bt-tree-col,
-.bt-body.bt-narrow.has-editor:not(.has-page) .bt-list-col { display: none; }
+.bt-body.bt-narrow.has-editor { grid-template-columns: minmax(0, 1fr); }
+.bt-body.bt-narrow.has-editor .bt-tree-col,
+.bt-body.bt-narrow.has-editor .bt-list-col,
+.bt-body.bt-narrow.has-editor .bt-page { display: none; }
 .bt-ed-nav { display: none; }
 .bt-body.bt-narrow .bt-ed-nav { display: flex; }
 .bt-body.bt-narrow .bt-ed-close { display: none; }
+.bt-body.bt-narrow .bt-ed-map { display: none; } /* a card map needs more room than a narrow pane */
 /* Tiny: the concepts become a strip above the list. */
 .bt-body.bt-tiny,
 .bt-body.bt-tiny.has-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -180,7 +180,11 @@
 .bt-tree-row.is-active { background: var(--bt-tint); color: var(--text-accent); }
 .bt-tree-row.is-active .bt-tree-count { color: var(--text-accent); }
 .bt-tree-row.is-muted .bt-tree-label { font-style: italic; color: var(--text-muted); }
-.bt-tree-row.is-ghost .bt-tree-label { color: var(--text-faint); }
+.bt-concept-row.bt-depth-1 { padding-left: 24px; }
+.bt-concept-row.bt-depth-2 { padding-left: 38px; }
+.bt-concept-row.bt-depth-3 { padding-left: 52px; }
+.bt-concept-row.bt-depth-4 { padding-left: 66px; }
+.bt-side-label { font-size: var(--font-ui-smaller); color: var(--text-faint); padding: 10px 10px 3px; }
 .bt-concepts-hint { padding: 8px 10px; line-height: 1.4; }
 .bt-tree-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-tree-count { font-size: var(--font-ui-smaller); color: var(--text-faint); }
@@ -213,7 +217,9 @@
 .bt-filter-chip-text.is-link:hover { text-decoration: underline; }
 .bt-filter-chip-x { cursor: pointer; opacity: 0.7; border-radius: 999px; }
 .bt-filter-chip-x:hover { opacity: 1; background: var(--bt-tint-strong); }
+.bt-list-tools { display: inline-flex; gap: 8px; flex: none; }
 .bt-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--bt-line); border-radius: var(--radius-m); flex: none; }
+.bt-seg.is-hidden { display: none; }
 .bt-root .bt-seg button {
   height: auto;
   padding: 2px 9px;
@@ -238,19 +244,16 @@
 .bt-card.is-active { background: var(--bt-tint); border-left-color: var(--interactive-accent); }
 .bt-card-q { font-weight: var(--font-semibold); }
 .bt-card-a { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 2px; }
-.bt-card-na, .bt-pc-na { display: flex; align-items: center; gap: 5px; font-style: italic; color: var(--text-faint); font-size: var(--font-ui-small); margin-top: 2px; }
-.bt-card-na svg, .bt-pc-na svg { width: 13px; height: 13px; }
+.bt-card-na { display: flex; align-items: center; gap: 5px; font-style: italic; color: var(--text-faint); font-size: var(--font-ui-small); margin-top: 2px; }
+.bt-card-na svg { width: 13px; height: 13px; }
 .bt-pc-answer { font-style: normal; color: var(--text-accent); cursor: pointer; }
 .bt-pc-answer:hover { text-decoration: underline; }
 .bt-tree-row .bt-tree-icon { display: inline-flex; color: var(--text-faint); }
 .bt-tree-row.is-active .bt-tree-icon { color: var(--text-accent); }
 .bt-root .bt-tree-icon svg { width: 14px; height: 14px; }
-.bt-page-note { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); padding: 3px 0; cursor: pointer; }
-.bt-page-note:hover { color: var(--text-accent); }
-.bt-page-note svg { width: 13px; height: 13px; flex: none; color: var(--text-faint); }
 .bt-list:not(.is-expanded) .bt-card-q,
 .bt-list:not(.is-expanded) .bt-card-a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bt-card-meta, .bt-pc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--font-ui-smaller); color: var(--text-faint); margin-top: 4px; }
+.bt-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--font-ui-smaller); color: var(--text-faint); margin-top: 4px; }
 .bt-meta-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .bt-meta-icon { display: inline-flex; flex: none; }
 .bt-root .bt-meta-icon svg { width: 12px; height: 12px; }
@@ -268,6 +271,9 @@
 .bt-ed-title { font-weight: var(--font-semibold); font-size: var(--font-ui-medium); }
 .bt-ed-note { flex: 1; text-align: right; font-size: var(--font-ui-smaller); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-ed-close { align-self: center; margin-left: auto; }
+.bt-root button.bt-ed-map { align-self: center; display: inline-flex; align-items: center; gap: 5px; height: auto; padding: 3px 9px; font-size: var(--font-ui-smaller); flex: none; }
+.bt-root button.bt-ed-map svg { width: 13px; height: 13px; }
+.bt-root button.bt-ed-map.is-active { color: var(--text-accent); background: var(--bt-tint); }
 .bt-ed-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--font-ui-smaller); color: var(--text-muted); margin: 6px 0 0; }
 .bt-note-pick { flex: 1; min-width: 160px; }
 .bt-note-pick input { width: 100%; }
@@ -362,75 +368,73 @@ textarea.bt-input { resize: vertical; font-family: inherit; }
 /* ── Links in card text ────────────────────────────────────────────────────── */
 .bt-concept-link { color: var(--text-accent); cursor: pointer; }
 .bt-concept-link:hover { text-decoration: underline; }
-.bt-concept-link.is-ghost { color: var(--text-muted); border-bottom: 1px dashed currentColor; }
+.bt-concept-link.is-ghost { border-bottom: 1px dashed currentColor; }
 .bt-card-link { border-bottom: 1px dotted currentColor; cursor: pointer; }
 
-/* ── Concept page ──────────────────────────────────────────────────────────── */
+/* ── The middle column: a concept in its tree, or a card's map ────────────── */
 .bt-page { padding: 22px 28px 28px; }
+.bt-body.bt-narrow .bt-page { padding: 16px; }
 .bt-page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .bt-page-kicker { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .bt-page-title { font-size: 1.6em; font-weight: var(--font-semibold); line-height: 1.25; margin: 2px 0 4px; }
+.bt-page-title.bt-page-title-card { font-size: 1.2em; }
 .bt-page-ghost { font-size: var(--font-ui-smaller); font-weight: normal; color: var(--text-faint); margin-left: 8px; }
 .bt-page-stats { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .bt-page-actions { display: flex; gap: 6px; }
 .bt-page-actions button { display: inline-flex; gap: 6px; align-items: center; }
-.bt-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--bt-line); margin: 18px 0 16px; }
-.bt-root .bt-tab {
-  height: auto;
-  padding: 8px 1px;
-  background: transparent;
-  box-shadow: none;
-  border-radius: 0;
-  color: var(--text-muted);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+
+/* Trees, drawn downward: a concept, its cards (answer on +), then its parts. */
+.bt-tmap { padding: 10px 14px 18px; }
+.bt-tmap.bt-tmap-page { padding: 0; margin-top: 18px; }
+.bt-tnode { position: relative; }
+.bt-tnode.is-top + .bt-tnode.is-top { margin-top: 12px; }
+.bt-trow { display: flex; align-items: center; gap: 6px; padding: 3px 0; min-width: 0; }
+.bt-tfold { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; color: var(--text-faint); border-radius: var(--radius-s); }
+.bt-tfold:not(:empty) { cursor: pointer; }
+.bt-tfold:not(:empty):hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bt-root .bt-tfold svg { width: 14px; height: 14px; }
+.bt-tname {
+  min-width: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--bt-tint);
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.bt-root .bt-tab:hover { color: var(--text-normal); }
-.bt-root .bt-tab.is-active { color: var(--text-accent); border-bottom-color: var(--interactive-accent); }
-.bt-page-grid { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 28px; }
-.bt-body.bt-narrow .bt-page-grid { grid-template-columns: minmax(0, 1fr); }
-.bt-body.bt-narrow .bt-page { padding: 16px; }
-.bt-page-h { font-weight: var(--font-semibold); font-size: var(--font-ui-small); margin-bottom: 8px; }
-.bt-page-h-gap { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--bt-line); }
-.bt-pc { border-bottom: 1px solid var(--bt-line); }
-.bt-pc-head { display: flex; gap: 8px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
-.bt-pc-q { flex: 1; font-weight: var(--font-semibold); }
-.bt-pc-mark { color: var(--text-faint); }
-.bt-pc-toggle { display: inline-flex; color: var(--text-accent); }
-.bt-pc-toggle svg { width: 14px; height: 14px; }
-.bt-pc-body { display: none; padding: 0 0 12px; }
-.bt-pc.is-open .bt-pc-body { display: block; }
-.bt-pc-a { color: var(--text-muted); }
+.bt-tname:hover { background: var(--bt-tint-strong); }
+.bt-tnode.is-sel > .bt-trow .bt-tname { box-shadow: 0 0 0 1.5px var(--interactive-accent); font-weight: var(--font-semibold); }
+.bt-tnode.is-hollow > .bt-trow .bt-tname { background: transparent; box-shadow: inset 0 0 0 1px var(--color-orange); color: var(--text-normal); }
+.bt-tnode.is-hollow.is-sel > .bt-trow .bt-tname { box-shadow: inset 0 0 0 1px var(--color-orange), 0 0 0 1.5px var(--interactive-accent); }
+.bt-tnode.is-plain > .bt-trow .bt-tname { background: transparent; box-shadow: inset 0 0 0 1px var(--bt-line); color: var(--text-muted); font-style: italic; }
+.bt-tcount { flex: none; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.bt-tnode.is-hollow > .bt-trow .bt-tcount { color: var(--color-orange); }
+.bt-tdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-orange); }
+.bt-tbody { margin-left: 7px; padding-left: 14px; border-left: 1px solid var(--bt-line); }
+.bt-tbody:empty { display: none; }
+.bt-tbody > .bt-tnode::before { content: ""; position: absolute; left: -14px; top: 14px; width: 10px; border-top: 1px solid var(--bt-line); }
+.bt-tcards { padding: 2px 0 6px; }
+.bt-tcard { display: flex; align-items: flex-start; gap: 6px; padding: 4px 6px 4px 2px; border-radius: var(--radius-s); }
+.bt-tcard.is-active { background: var(--bt-tint); }
+.bt-tcard-tog { display: inline-flex; flex: none; margin-top: 3px; color: var(--text-accent); cursor: pointer; }
+.bt-root .bt-tcard-tog svg { width: 13px; height: 13px; }
+.bt-tcard-text { flex: 1; min-width: 0; }
+.bt-tcard-q { font-size: var(--font-ui-small); line-height: 1.45; cursor: pointer; }
+.bt-tcard-q:hover { color: var(--text-accent); }
+.bt-tcard-a { margin-top: 2px; font-size: var(--font-ui-small); line-height: 1.45; color: var(--text-muted); }
+.bt-tcard-a:empty { display: none; }
+.bt-tgap { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--background-secondary); font-size: var(--font-ui-small); }
+.bt-tgap .bt-muted { margin-top: 4px; line-height: 1.5; }
 
-.bt-pc-edit { color: var(--text-accent); cursor: pointer; }
-.bt-pc-edit:hover { text-decoration: underline; }
-.bt-near { background: var(--background-secondary); border-radius: var(--radius-m); padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
-.bt-near:hover { background: var(--bt-tint); }
-.bt-near-name { font-size: var(--font-ui-small); }
-.bt-near.is-ghost .bt-near-name { color: var(--text-muted); }
-.bt-near-count { font-size: var(--font-ui-smaller); color: var(--text-accent); margin-top: 2px; }
-.bt-page-source { font-size: var(--font-ui-smaller); padding: 3px 0; cursor: pointer; }
-.bt-page-source:hover { color: var(--text-accent); }
-.bt-conns-hint { margin-bottom: 14px; }
-.bt-conn-group { margin-bottom: 18px; }
-.bt-conn-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: var(--font-semibold); font-size: var(--font-ui-small); padding-bottom: 4px; }
-.bt-conn-head .bt-tree-count { font-weight: normal; margin-left: 4px; }
-.bt-conn-arrow { display: inline-flex; color: var(--text-faint); }
-.bt-conn-arrow svg { width: 13px; height: 13px; }
-.bt-conn-group .bt-pc { padding-left: 14px; }
-
-/* ── Concept map ───────────────────────────────────────────────────────────── */
-.bt-map { flex: none; max-height: 52%; overflow: auto; }
-.bt-body.has-map .bt-list { flex-basis: 50%; }
-.bt-body.has-map .bt-map { border-top: 1px solid var(--bt-line); padding: 8px 14px 10px; }
-.bt-map-head { font-size: var(--font-ui-smaller); color: var(--text-muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+/* The card map keeps a readable size and scrolls sideways in a narrow column. */
+.bt-page .bt-map { margin-top: 18px; overflow-x: auto; }
+.bt-page .bt-map-svg { min-width: 560px; }
+.bt-map-head { font-size: var(--font-ui-smaller); color: var(--text-muted); display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .bt-map-tools { display: inline-flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.bt-map-expand { display: inline-flex; gap: 4px; align-items: center; font-size: var(--font-ui-smaller); height: auto; padding: 2px 8px; }
-.bt-root .bt-map-expand svg { width: 12px; height: 12px; }
 .bt-map-svg { display: block; height: auto; }
-/* Expanded: the map takes the whole middle column. */
-.bt-body.map-expanded .bt-list, .bt-body.map-expanded .bt-list-head { display: none; }
-.bt-body.map-expanded .bt-map { flex: 1 1 auto; max-height: none; border-top: none; }
 .bt-map-legend { display: inline-flex; gap: 12px; }
 .bt-map-solid::before, .bt-map-dashed::before { content: ""; display: inline-block; width: 20px; vertical-align: middle; margin-right: 4px; border-top: 1.5px solid var(--interactive-accent); }
 .bt-map-dashed::before { border-top: 1.5px dashed var(--text-faint); }
@@ -445,8 +449,7 @@ textarea.bt-input { resize: vertical; font-family: inherit; }
 .bt-node.is-ghost rect { fill: transparent; stroke-dasharray: 4 3; }
 .bt-concept rect { fill: var(--bt-tint); stroke: hsla(var(--color-accent-hsl, 258, 88%, 66%), 0.5); stroke-width: 1; }
 .bt-concept text { fill: var(--text-accent); }
-.bt-concept.is-ghost rect { fill: transparent; stroke-dasharray: 4 3; }
-.bt-concept.is-ghost text { fill: var(--text-muted); }
+.bt-concept.is-ghost rect { stroke-dasharray: 4 3; }
 .bt-map-note { fill: var(--text-faint); font-size: 11px; }
 .bt-node text.bt-map-rel-mark { fill: var(--text-faint); font-size: 12px; }
 

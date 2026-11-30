@@ -2,6 +2,32 @@
 
 All notable changes to Flashcard Bank are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.0 — 2026-11-29
+
+Concepts now form knowledge trees, and the map moved to the center of the bank: one tab, with the decks and concepts on the left, the list, a concept's tree or a card's map in the middle, and the editor on the right.
+
+### New
+
+- **Knowledge trees.** The concepts a card's question links are the whole; the concepts only its answer links are its parts. So "What are the three components of `[[Regulatory capital]]`? – `[[Common Equity Tier 1]]`, `[[Additional Tier 1]]` and `[[Tier 2 capital]]`" gives Regulatory capital three parts, and those parts' own cards and parts hang under them. Nothing to set up: the trees come from links you may already have.
+- **A concept in its tree.** Clicking a concept anywhere shows the whole tree it belongs to, drawn downward, with the concept marked and its cards under it. A card asking about a concept and one of its parts shows under the part. The header shows the path down the tree, each step clickable. A part that no card asks about yet shows with 0 and an orange outline.
+- **The list as a map.** **List** / **Map** at the top of the list. **Map** draws the listed cards under their concepts, as trees, then the concepts in no tree, then the cards without a concept. It uses only the listed cards, so a source (or a deck, or a search) shows its own structure.
+- **Answers on click.** In trees, the **+** next to a question shows its answer; clicking the question opens the card in the editor, and the tree stays.
+- **Concepts as trees in the left panel.** Each whole with its parts indented under it, then *Not in a tree*. The count is now the number of cards that ask about the concept.
+- **Back and forward.** Obsidian's back and forward buttons now retrace your steps between the list, concepts and card maps.
+
+### Changed
+
+- **The card map lives in the middle column.** **Map**, at the top of the editor, shows the open card's map in place of the list, beside the editor. Clicking a concept shows it in its tree; clicking a card opens it and centers the map on it. In a narrow column it keeps its size and scrolls sideways; a narrow pane has no card map.
+- **A concept does the same thing wherever you click it**: in the left panel, a tree, an answer, the editor, a filter chip, the header or the card map, it shows the concept in its tree.
+- Concepts without a note look like the others in the left panel and in trees ("no note yet" still shows on the concept's page, and they're still dashed in the editor and the card map).
+- The editor gives up a little width on smaller screens (300 to 400 pixels, instead of 320 to 400), so the tree or map beside it keeps room.
+- In a narrow pane, the button that closes the editor says **Back** (it returns to the list or the concept tree you came from).
+
+### Removed
+
+- **Concept pages** (the *Overview* and *Connections* tabs, *Explore nearby*, the sources list, *Notes that mention it* and **Show in bank**). A concept's tree replaces them; the filter icon next to a concept in the left panel still filters the list, and **Open note** / **Create note** is still at the top of the concept's view.
+- **The map under the list**, its **Expand** button and the map button in the header. The card map now opens from the editor.
+
 ## 1.4.0 — 2026-10-21
 
 ### New

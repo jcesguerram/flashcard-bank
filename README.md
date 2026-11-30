@@ -34,11 +34,13 @@ Flashcards don't have to exist as isolated questions and answers.
 
 By including ordinary Obsidian `[[wikilinks]]` in a card's question or answer, you connect it to the concepts it addresses. Cards that refer to the same concepts become connected automatically, even when they live in different notes.
 
-As your collection grows, these connections form an increasingly rich network of knowledge that you can explore through the plugin's concept map. You can move from a concept to the cards that address it, discover relationships between different areas of knowledge, and follow direct links between individual cards.
+The links also build knowledge trees. A card that asks about a concept in its question and names other concepts in its answer makes them parts of the first one: "What are the three components of `[[Regulatory capital]]`? – `[[Common Equity Tier 1]]`, `[[Additional Tier 1]]` and `[[Tier 2 capital]]`" gives Regulatory capital its three parts. Each part's own cards hang under it, and its own parts under those.
 
-The network emerges naturally from the way you write your cards. There's no need to maintain a separate graph or manually catalog every relationship.
+This is how Flashcard Bank deals with a dilemma of spaced repetition: cards work best when they're atomic, one small fact each, but atomic cards lose sight of the whole. Your cards stay atomic, and the tree keeps the whole in view. You can see where any card sits, what surrounds it, and which parts don't have cards yet.
 
-![The concept map: the open card, its concepts, and the other cards that address them](images/concept-map.png)
+The trees and the network emerge from the way you write your cards. There's no need to maintain a separate graph or manually catalog every relationship.
+
+![Regulatory capital in its tree: its parts, and its cards with one answer showing](images/concept-tree.png)
 
 ### Your notes remain the source of truth
 
@@ -94,56 +96,89 @@ Any list item that carries the card tag (`#flashcard` by default):
 | Connection | How you write it | Meaning |
 |------------|------------------|---------|
 | **Concepts** | `[[links]]` to notes in the question or answer | The card is about that concept. Every card that mentions the same concept is grouped around it, without you having to know which cards exist. |
-| **Related** | Block links (`[[Note#^id]]`) in the *Related* field, or in the question or answer | A direct link to one specific card. It's written on one card; the concept map shows it from both sides. |
+| **Parts** | `[[links]]` in the answer of a card whose question links a concept | The answer's concepts are parts of the question's. Together they make the concept's [knowledge tree](#wholes-and-parts). |
+| **Related** | Block links (`[[Note#^id]]`) in the *Related* field, or in the question or answer | A direct link to one specific card. It's written on one card; the card map shows it from both sides. |
 
 ### Concepts
 
 A concept is a note linked from a card's question or answer. Links in fields (the source, for example) don't count, and neither do embeds (`![[image.png]]`).
 
 - **Matched through Obsidian.** Links are resolved like any other link, so different spellings that lead to the same note (its aliases, a different capitalization, a link to one of its headings) are the same concept.
-- **The note doesn't have to exist.** A link to a note you haven't created yet is still a concept, shown dashed, with "no note yet". It's matched by name, ignoring capitalization. Once you create the note, it becomes a normal concept.
+- **The note doesn't have to exist.** A link to a note you haven't created yet is still a concept, marked "no note yet" (and dashed in the editor and the card map). It's matched by name, ignoring capitalization. Once you create the note, it becomes a normal concept.
 - **Specific is better.** A concept mentioned by every card doesn't tell you anything; links work best on precise ideas.
 
 Since they're ordinary links, concepts also work outside the plugin: a concept note's backlinks list every card that mentions it, and the graph view shows the notes your cards live in connected to their concepts.
+
+### Wholes and parts
+
+The concepts a card's question links are the whole; the concepts only its answer links are that whole's parts.
+
+```markdown
+- What are the three components of [[Regulatory capital]]? – [[Common Equity Tier 1]], [[Additional Tier 1]] and [[Tier 2 capital]] #flashcard
+- What does the [[Capital ratio]] measure? – A bank's [[Regulatory capital]] relative to its risk-weighted assets #flashcard
+```
+
+These two cards make a tree three levels deep: Capital ratio → Regulatory capital → its three components.
+
+- **Which cards a concept has.** A card asks about the concepts its question links. When the question links none, the card asks about its answer's concepts instead, and they aren't parts of anything.
+- **Where a card shows.** A card that asks about a concept and one of its parts shows under the part, the more precise place. One that asks about two parts shows under both.
+- **Parts of several wholes.** A concept can be a part of more than one whole; it then shows in each tree. Loops (A's part is B, and B's part is A) are fine too: each concept shows once per tree.
+- **Gaps.** A part that no card asks about yet shows with 0 and an orange outline, so you see where to write next.
+- **Concepts in no tree** (neither a whole nor a part) are listed apart, after the trees.
 
 ## The bank
 
 | Area | What it does |
 |------|--------------|
-| **Header** | Where you are (*All cards*, the deck and concept you're filtering by, or a concept page), plus two buttons: the **concept map** and **Sync with Anki**. |
+| **Header** | Where you are: *All cards* (or the deck and concept you're filtering by), a concept with the path down its tree (click a step to go up), or *Card map*. On the right, **Sync with Anki**. Obsidian's back and forward buttons retrace your steps between the list, concepts and card maps. |
 | **Search bar** | Searches questions, answers and every field. **Filter** opens a source filter (each linked file, plus any plain-text source) and a note filter; the button shows how many are on. **New card** opens an empty card. |
-| **Decks and concepts** (left) | *All cards* at the top shows the whole bank and clears the deck, concept and *Unanswered* filters. *Unanswered*, right below it, shows the cards that don't have an answer yet (it appears when there's at least one). Below it, two sections you can fold (the plugin remembers which are open). **Decks** lists every Anki deck your cards use, with sub-decks indented under their parent (`Finance::Banking` under *Finance*); click one to show its cards, sub-decks included. *No deck* lists the cards that aren't synced with Anki. The section only appears when some card has a deck. **Concepts** lists every concept, most-used first: click a name to open its [concept page](#concept-pages), or the filter icon next to it to filter the list instead. *No concepts* lists the cards that don't link to any. |
-| **Filters** | A deck and a concept filter combine (for example, the *Regulatory capital* cards in *Finance::Banking*), and they also combine with the search and the source and note filters. The active ones show as chips above the list, each with its own ×; a concept chip's name opens the concept's page. The numbers next to each deck and concept count the cards that the other filters leave, and the ones with none are dimmed. |
-| **List** (middle) | The matching cards, as plain text. A card without an answer shows *No answer yet* in its place. **Compact** shows one line of question and one of answer; **Expanded** shows them in full, with the source, deck and note (each with its icon), the number of related cards, and **no id** when the card has no block id. A source that's a `[[link]]` opens its note when clicked, and the note's name opens the note at the card. Both show the card's Anki status (*Anki: new*, *Anki: changed*, *Synced with Anki*, *Anki: will be deleted*). The choice is remembered. |
-| **Map** | The concept map of the open card, under the list. The card is on the left, its concepts in the middle, and the other cards that mention each concept on the right. A card sharing several concepts is drawn once with a line from each, so the cards that bridge concepts stand out. Related cards get ↔, or a dashed line when they share no concept. Clicking a card centers the map on it; clicking a concept opens its page; clicking the open card (on the left) takes you back to it in the list. The map shrinks to fit the column; **Expand** in its header hides the list so the map gets the whole middle column, and **Back to list** restores it. Changing a filter or searching also brings the list back, so you see the result. |
-| **Editor** (right) | Opens when you click a card. |
+| **Decks and concepts** (left) | *All cards* at the top shows the whole bank and clears the deck, concept and *Unanswered* filters. *Unanswered*, right below it, shows the cards that don't have an answer yet (it appears when there's at least one). Below it, two sections you can fold (the plugin remembers which are open). **Decks** lists every Anki deck your cards use, with sub-decks indented under their parent (`Finance::Banking` under *Finance*); click one to show its cards, sub-decks included. *No deck* lists the cards that aren't synced with Anki. The section only appears when some card has a deck. **Concepts** shows your concepts as [trees](#wholes-and-parts): each whole with its parts indented under it, biggest tree first, then *Not in a tree* with the rest. The number is how many cards ask about the concept. Click a name to see the concept [in its tree](#concept-trees), or the filter icon next to it to filter the list instead. *No concepts* lists the cards that don't link to any. |
+| **Filters** | A deck and a concept filter combine (for example, the *Regulatory capital* cards in *Finance::Banking*), and they also combine with the search and the source and note filters. The active ones show as chips above the list, each with its own ×; a concept chip's name shows the concept in its tree. The numbers next to each deck and concept count the cards that the other filters leave, and the ones with none are dimmed. |
+| **List** (middle) | The matching cards. **List** and **Map** at the top switch between rows and [a map](#the-list-as-a-map) of these cards under their concepts. As rows, the cards show as plain text. A card without an answer shows *No answer yet* in its place. **Compact** shows one line of question and one of answer; **Expanded** shows them in full, with the source, deck and note (each with its icon), the number of related cards, and **no id** when the card has no block id. A source that's a `[[link]]` opens its note when clicked, and the note's name opens the note at the card. Both show the card's Anki status (*Anki: new*, *Anki: changed*, *Synced with Anki*, *Anki: will be deleted*). The choice is remembered. |
+| **Concept tree or card map** (middle) | Clicking a concept shows it [in its tree](#concept-trees) in place of the list, and **Map** in the editor shows [the card's map](#the-card-map). **Flashcard bank** in the header, a filter or a search brings the list back. |
+| **Editor** (right) | Opens when you click a card, beside the list, a concept tree or a card map. |
 
-In a narrow pane (or on a phone) the bank shows one panel at a time: opening a card replaces the list with the editor, and **Cards** at its top brings you back to the list where you left it, with the same search, filters and scroll position. In a very narrow pane the decks and concepts become strips above the list.
+In a narrow pane (or on a phone) the bank shows one panel at a time: opening a card replaces the list or the concept tree with the editor, and **Back** at its top brings you back where you left it, with the same search, filters and scroll position. A narrow pane has no card map. In a very narrow pane the decks and concepts become strips above the list.
 
 The bank's three panels (decks and concepts, list, editor) sit side by side with a small gap between them, which goes away in a narrow pane. They use your theme's colors and accent color, in light and dark mode.
 
-## Concept pages
+## Concept trees
 
-Clicking a concept opens a page that brings together everything your cards say about it. The editor keeps its state underneath: **Flashcard bank** in the header takes you back.
+Clicking a concept anywhere (in the left panel, a tree, an answer, the editor's concepts or a card map) shows it in its knowledge tree, in the middle column, as in the [picture above](#a-web-of-knowledge-emerges-from-your-cards). The editor stays open beside it.
 
-![A concept page: the cards about Regulatory capital, nearby concepts and sources](images/concept-page.png)
+- **The whole tree, drawn downward**: from the top of the tree the concept belongs to, each concept with the number of cards that ask about it, and its parts below it. The header shows the path from the top, each step clickable, and *part of* under the title goes one level up. A concept in no tree shows on its own.
+- **Cards**: the concept you're on shows its cards; the arrow next to any other concept shows or hides its cards. Click a question to open the card in the editor (the tree stays, with the card marked); the **+** shows its answer, where linked concepts are clickable too. A card without an answer shows *No answer yet* with an **Answer it** link. When you open a card from elsewhere and click one of its concepts, the tree unfolds to show where the card is.
+- **Gaps**: a part that no card asks about yet has 0 and an orange outline; when it's the concept you're on, the page names the cards that list it as a part. A dot next to a concept means one of its cards has no answer yet.
+- **Open note** opens the concept's note (or **Create note**, if it doesn't exist yet).
 
-- **Overview**: the cards that mention the concept (click a question to show its answer, its source and the note it's in, and **Edit card** to open it in the editor; a linked source and the note open when clicked), the concepts that share cards with it under **Explore nearby**, with how many cards they share, and the sources those cards cite. Clicking a source shows the bank filtered by the concept and that source. A card without an answer shows *No answer yet* with an **Answer it** link, which opens it in the editor with the cursor in the answer. Under the sources, **Notes that mention it** lists the other notes that link to the concept outside their cards (the concept's own note and excluded folders aside); click one to open it. The line under the title counts them.
-- **Connections**: for each concept that shares cards with this one, the cards that link the two. Click a card to read its answer, or the other concept to go to its page.
-- **Show in bank** filters the list by the concept; **Open note** opens the concept's note (or **Create note**, if it doesn't exist yet).
+## The list as a map
+
+**Map**, at the top of the list, shows the listed cards under their concepts: the trees these cards make, then the concepts in no tree, then *No concept* with the cards that link none. It's drawn like a concept tree, but it only uses the cards in the list. So picking a source in **Filter** and switching to **Map** gives you the structure of what you took from that source, and a deck or a search works the same way.
+
+![A source's cards as a map: the tree they make, with one answer showing](images/source-map.png)
+
+The arrows fold a concept's cards away, a question opens its card, and the **+** shows the answer. Concept names show the concept in its full tree. The bank remembers whether you last used **List** or **Map**.
+
+## The card map
+
+**Map**, at the top of the editor, shows the open card's map in the middle column. The card is on the left, its concepts in the middle, and the other cards that mention each concept on the right (up to eight per concept). A card sharing several concepts is drawn once with a line from each, so the cards that bridge concepts stand out. Related cards get ↔, or a dashed line when they share no concept.
+
+![The card map: the open card, its concepts, and the other cards that address them](images/card-map.png)
+
+Clicking a concept shows it in its tree; clicking a card opens it and centers the map on it. In a narrow column the map keeps its size and scrolls sideways.
 
 ## The editor
 
-The editor has the question and answer at the top, and three sections below that you can fold away. Which ones are open is remembered.
+The editor has the question and answer at the top, and three sections below that you can fold away. Which ones are open is remembered. **Map**, next to the note's name at the top, shows [the card's map](#the-card-map).
 
 - **Question / Answer**: single line each. Enter doesn't add line breaks (Ctrl/Cmd+Enter saves).
 - **Source and deck**
   - **Source**: free text, or type part of a file name and pick it (↓ and Enter, or a click) to insert `[[file]]`. Tab keeps what you typed. Separate several sources with commas.
   - **Deck**: the Anki deck. Click the field to see the decks already in use; pick one with ↓/↑ and Enter (or a click), or type a new one. Tab keeps what you typed, so a card never gets a deck you didn't choose. Only cards with a deck are synced.
 - **Connections**
-  - **Concepts**: the concepts linked in the question and answer, updated as you type. Click one to open its concept page; the note icon opens its note (or creates it, if it doesn't exist yet).
-  - **Related**: the links in this card's own *Related* field (× removes one). Type in the search box to add a link. Links written on other cards to this one aren't listed here; they show in the concept map.
-  - Below them, how many other cards share these concepts: **Show** lists them, grouped by concept, and **Concept map** shows the map.
+  - **Concepts**: the concepts linked in the question and answer, updated as you type. Click one to see it in its tree; the note icon opens its note (or creates it, if it doesn't exist yet).
+  - **Related**: the links in this card's own *Related* field (× removes one). Type in the search box to add a link. Links written on other cards to this one aren't listed here; they show in the card map.
+  - Below them, how many other cards share these concepts: **Show** lists them, grouped by concept.
 - **Advanced details**: the exact line that Save will write to the note, the note and line, the card's block id (or the one it will get on save), and its Anki status.
 - **Open in note** opens the note at the card's line in a new tab.
 
@@ -264,8 +299,9 @@ If something goes wrong while the bank is open, the error is shown inside the ta
 |------|------|
 | `src/card.ts` | Pure card logic, with no Obsidian imports: finding cards in a note, splitting a line into question/answer/fields/tags/id, links in the text, rewriting only changed parts, ids, conflict-checked replacement, appending. |
 | `src/store.ts` | The index of all cards (rebuilt on load, then per note when Obsidian reports a change). Also: concepts (a cached index of concept → cards, rebuilt after any change and when notes are created, renamed or deleted), related cards in both directions (with a cached reverse index), and save/create, which use `vault.process` so each write is atomic. |
-| `src/view.ts` | The bank tab: concepts list, card list, editor. |
-| `src/map.ts` | The concept map (SVG). |
+| `src/tree.ts` | Knowledge trees from the cards' links, with no Obsidian imports: wholes and parts, which cards show under which concept, and the trees of the whole bank or of any set of cards. |
+| `src/view.ts` | The bank tab: the decks and concepts panel, the card list (as rows or as a map), concept trees, the card map's page, the editor, and the state Obsidian's back and forward buttons retrace. |
+| `src/map.ts` | The card map (SVG). |
 | `src/sync.ts` | Anki sync logic, with no Obsidian imports: `planSync` works out what a sync would do from the cards, the register and Anki's state; `runSync` applies it, updating the register step by step. |
 | `src/anki.ts` | AnkiConnect client, using Obsidian's `requestUrl` (no CORS setup needed). |
 | `src/ankiui.ts` | The sync flow: checks, summary modal, id assignment, apply, result notice. |
@@ -283,7 +319,7 @@ npm install
 npm run dev         # rebuild main.js on every change
 npm run build       # typecheck, then a production build of main.js
 npm run lint        # ESLint with Obsidian's plugin rules
-npm test            # unit tests (tests/card.test.ts and tests/sync.test.ts, against an in-memory fake AnkiConnect)
+npm test            # unit tests (tests/card.test.ts, tests/tree.test.ts, and tests/sync.test.ts against an in-memory fake AnkiConnect)
 npm test -- path/to/note.md   # also checks that every card in that note round-trips unchanged
 ```
 

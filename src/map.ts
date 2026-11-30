@@ -1,4 +1,4 @@
-// Concept map: the open card on the left, the concepts it links to in the
+// Card map: the open card on the left, the concepts it links to in the
 // middle, and the other cards that mention each concept on the right. A card
 // sharing several concepts is drawn once, with a line from each. Related cards
 // (the Related field, or a card link in the text, in either direction) get a
@@ -56,11 +56,11 @@ export function drawConceptMap(
   focus: Card | null | undefined,
   onCard: (c: Card) => void,
   onConcept: (k: Concept) => void,
-  onFocus: () => void,
+  onFocus?: () => void,
   addTools?: (tools: HTMLElement) => void
 ): void {
   const head = el.createDiv({ cls: "bt-map-head" });
-  head.createSpan({ text: focus ? "Concept map" : "Concept map · select a card" });
+  if (!focus) head.createSpan({ text: "Select a card to see its map" });
   const tools = head.createSpan({ cls: "bt-map-tools" });
   if (focus) {
     const legend = tools.createSpan({ cls: "bt-map-legend" });
@@ -167,15 +167,15 @@ export function drawConceptMap(
 
   // Open card
   const fg = svg(s, "g", { class: "bt-node is-active" });
-  svg(fg, "title", {}).textContent = plain(focus.q) + " · click to go back to this card in the list";
-  fg.addEventListener("click", onFocus);
+  svg(fg, "title", {}).textContent = plain(focus.q) + (onFocus ? " · click to go back to this card in the list" : "");
+  if (onFocus) fg.addEventListener("click", onFocus);
   svg(fg, "rect", { x: 0, y: focusBox.y, width: FW, height: fh, rx: 6 });
   text(fg, fLines, 10, focusBox.y + 4);
 
   // Concepts
   for (const b of conceptBox.values()) {
     const g = svg(s, "g", { class: "bt-concept" + (b.concept.exists ? "" : " is-ghost") });
-    svg(g, "title", {}).textContent = b.concept.name + (b.concept.exists ? "" : " (no note yet)") + " · click to filter the bank";
+    svg(g, "title", {}).textContent = b.concept.name + (b.concept.exists ? "" : " (no note yet)") + " · click to see it in its tree";
     svg(g, "rect", { x: b.x, y: b.y, width: CW, height: CH, rx: 6 });
     const t = svg(g, "text", { x: b.x + 10, y: b.y + CH / 2 + 4 });
     t.textContent = wrap(b.concept.name, 28, 1)[0] || "";

@@ -1,10 +1,12 @@
-// The "Flashcard Bank" tab: decks and concepts panel, card list, editor, concept map and concept pages.
+// The "Flashcard Bank" tab: decks and concepts panel; card list (as rows or as a map), a concept in its
+// knowledge tree, or a card's map in the middle; editor on the right.
 
-import { ItemView, Notice, TFile, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { ItemView, Notice, TFile, ViewStateResult, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { Card, SectionRef, headingsOf, rewriteCard, newCardLine, plainValue, safeAlias, newId, parseLinks } from "./card";
 import { AnkiStatus, CardStore, Concept, Draft, SaveError, SectionState, cardKey, pathOfKey } from "./store";
 import { InlineSuggest } from "./suggest";
 import { drawConceptMap } from "./map";
+import { CardSides, Forest, Model, TreeNode, buildForest, buildModel, findTree, outline, pathTo } from "./tree";
 import type FlashcardBankPlugin from "./main";
 
 export const VIEW_TYPE = "flashcard-bank";
@@ -19,9 +21,21 @@ const ANKI_LABEL: Record<Exclude<AnkiStatus, "none">, string> = {
   leaving: "Anki: will be deleted",
 };
 
-interface ConceptEntry {
-  concept: Concept;
-  cards: Card[];
+/** Where the tab is, for Obsidian's back and forward buttons (and when the workspace reopens). */
+interface BankState {
+  page?: "list" | "concept" | "card-map";
+  concept?: string;
+  card?: string;
+}
+
+/** How a tree is drawn: where (the list's map or the concept view), and which concepts show their cards. */
+interface TreeCtx {
+  where: "list" | "concept";
+  model: Model;
+  sel?: string; // the concept being shown (concept view)
+  path?: string[]; // from the top of its tree down to it
+  isOpen(key: string): boolean;
+  toggle(key: string): void;
 }
 
 export class BankView extends ItemView {
@@ -37,10 +51,15 @@ export class BankView extends ItemView {
   private note = "";
   private filtersOpen = false;
 
-  // concept page
+  // What the middle column shows besides the card list: a concept in its tree, or the open card's map.
   private pageKey: string | null = null;
-  private pageTab: "overview" | "connections" = "overview";
-  private pageOpen = new Set<string>(); // cards whose answer is shown on the page (by place and card)
+  private cardMap = false;
+  private pageShown = ""; // what the page showed last time (to reset its scroll when that changes)
+  private pending: BankState | null = null; // a state that arrived before the tab was built
+  private shownAnswers = new Set<string>(); // cards whose answer is showing in a tree (by place and card)
+  private treeOpen = new Set<string>(); // concepts whose cards show in the concept view
+  private listFolded = new Set<string>(); // concepts whose cards are hidden in the list's map
+  private trees: { model: Model; forest: Forest; names: Map<string, Concept> } | null = null; // the whole bank's
 
   // editor state
   private selKey: string | null = null; // card being edited, or "new"
@@ -63,7 +82,6 @@ export class BankView extends ItemView {
   private sideEl!: HTMLElement;
   private listEl!: HTMLElement;
   private countEl!: HTMLElement;
-  private mapEl!: HTMLElement;
   private editorEl!: HTMLElement;
   private pageEl!: HTMLElement;
   private filterPanel!: HTMLElement;
@@ -71,9 +89,10 @@ export class BankView extends ItemView {
   private sourceSel!: HTMLSelectElement;
   private noteSel!: HTMLSelectElement;
   private bodyEl!: HTMLElement;
-  private mapBtn!: HTMLElement;
   private ankiBtn!: HTMLButtonElement;
   private segBtns: HTMLElement[] = [];
+  private layoutBtns: HTMLElement[] = [];
+  private densitySeg!: HTMLElement;
 
   constructor(leaf: WorkspaceLeaf, private plugin: FlashcardBankPlugin) {
     super(leaf);
@@ -110,13 +129,10 @@ export class BankView extends ItemView {
     root.empty();
     root.addClass("bt-root");
 
-    // Header: where you are, plus the map and Anki tools.
+    // Header: where you are, plus the Anki tool.
     const head = root.createDiv({ cls: "bt-head" });
     this.crumbsEl = head.createDiv({ cls: "bt-crumbs" });
     const tools = head.createDiv({ cls: "bt-head-tools" });
-    this.mapBtn = tools.createEl("button", { cls: "clickable-icon bt-map-btn", attr: { "aria-label": "Concept map" } });
-    setIcon(this.mapBtn, "network");
-    this.mapBtn.addEventListener("click", () => this.toggleMap());
     this.ankiBtn = tools.createEl("button", { cls: "clickable-icon bt-anki-btn", attr: { "aria-label": "Sync with Anki" } });
     setIcon(this.ankiBtn, "refresh-cw");
     this.ankiBtn.addEventListener("click", () => { void this.plugin.syncAnki(); });
@@ -129,12 +145,10 @@ export class BankView extends ItemView {
     const search = sw.createEl("input", { type: "search", placeholder: "Search your cards…", cls: "bt-search" });
     search.addEventListener("input", () => {
       this.query = search.value;
-      this.showList();
-      if (this.pageKey) this.closePage();
-      else {
-        this.renderConcepts(); // the counts follow the search
-        this.renderList();
-      }
+      this.leavePage(); // show the result
+      this.renderConcepts(); // the counts follow the search
+      this.renderList();
+      this.renderPage();
     });
     this.filterBtn = bar.createEl("button", { cls: "bt-filter-btn" });
     this.filterBtn.addEventListener("click", () => {
@@ -160,9 +174,11 @@ export class BankView extends ItemView {
     clr.addEventListener("click", () => {
       this.source = "";
       this.note = "";
+      this.leavePage();
       this.renderFilters();
       this.renderConcepts();
       this.renderList();
+      this.renderPage();
     });
 
     this.bodyEl = root.createDiv({ cls: "bt-body" });
@@ -170,16 +186,24 @@ export class BankView extends ItemView {
     const listCol = this.bodyEl.createDiv({ cls: "bt-list-col" });
     const listHead = listCol.createDiv({ cls: "bt-list-head" });
     this.countEl = listHead.createDiv({ cls: "bt-count" });
-    const seg = listHead.createDiv({ cls: "bt-seg" });
+    const segs = listHead.createDiv({ cls: "bt-list-tools" });
+    const lay = segs.createDiv({ cls: "bt-seg bt-layout" });
+    for (const [mode, label, tip] of [["list", "List", "Show the cards one under another"], ["map", "Map", "Show the cards under their concepts, as trees"]] as const) {
+      const b = lay.createEl("button", { text: label, attr: { "data-layout": mode, "aria-label": tip } });
+      b.addEventListener("click", () => this.setLayout(mode));
+      this.layoutBtns.push(b);
+    }
+    const seg = segs.createDiv({ cls: "bt-seg bt-density" });
+    this.densitySeg = seg;
     for (const [mode, label] of [["compact", "Compact"], ["expanded", "Expanded"]] as const) {
       const b = seg.createEl("button", { text: label, attr: { "data-density": mode } });
       b.addEventListener("click", () => this.setDensity(mode));
       this.segBtns.push(b);
     }
     this.listEl = listCol.createDiv({ cls: "bt-list" });
-    this.mapEl = listCol.createDiv({ cls: "bt-map" });
-    this.editorEl = this.bodyEl.createDiv({ cls: "bt-editor" });
+    // The page comes before the editor: when it takes the list's place, the editor stays on the right.
     this.pageEl = this.bodyEl.createDiv({ cls: "bt-page" });
+    this.editorEl = this.bodyEl.createDiv({ cls: "bt-editor" });
 
     const ro = new ResizeObserver(() => {
       const w = this.bodyEl.clientWidth;
@@ -190,9 +214,6 @@ export class BankView extends ItemView {
     ro.observe(this.bodyEl);
     this.register(() => ro.disconnect());
 
-    // "Notes that mention it" on a concept page reads Obsidian's links, which change outside the cards too.
-    this.registerEvent(this.app.metadataCache.on("resolved", () => { if (this.pageKey) this.renderPage(); }));
-
     this.unsubscribe = this.store.onChange(() => {
       try {
         this.onStoreChange();
@@ -202,6 +223,11 @@ export class BankView extends ItemView {
     });
     this.syncToolbar();
     this.renderAll();
+    if (this.pending) {
+      const s = this.pending;
+      this.pending = null;
+      this.applyState(s);
+    }
   }
 
   /** Show the Anki button as busy (and ignore clicks) while a sync runs. */
@@ -217,11 +243,12 @@ export class BankView extends ItemView {
   }
 
   private syncToolbar(): void {
-    this.mapBtn.toggleClass("is-active", this.cfg.showMap);
-    this.bodyEl.toggleClass("has-map", this.cfg.showMap);
-    this.bodyEl.toggleClass("map-expanded", this.cfg.showMap && this.cfg.mapExpanded);
+    const map = this.cfg.listLayout === "map";
     this.listEl.toggleClass("is-expanded", this.cfg.density === "expanded");
+    this.listEl.toggleClass("is-map", map);
+    this.densitySeg.toggleClass("is-hidden", map); // the density is for rows
     for (const b of this.segBtns) b.toggleClass("is-active", b.getAttr("data-density") === this.cfg.density);
+    for (const b of this.layoutBtns) b.toggleClass("is-active", b.getAttr("data-layout") === this.cfg.listLayout);
   }
 
   private setDensity(mode: "compact" | "expanded"): void {
@@ -232,14 +259,76 @@ export class BankView extends ItemView {
     this.renderList();
   }
 
-  private toggleMap(): void {
-    // On a concept page the map button brings back the bank with the map showing.
-    this.cfg.showMap = this.pageKey ? true : !this.cfg.showMap;
-    if (!this.cfg.showMap) this.cfg.mapExpanded = false; // hiding the map brings the list back
+  /** The card list as rows, or as a map: the trees the listed cards' concepts make, with each card under its concept. */
+  private setLayout(mode: "list" | "map"): void {
+    if (this.cfg.listLayout === mode) return;
+    this.cfg.listLayout = mode;
     void this.plugin.saveSettings();
-    if (this.pageKey && this.cfg.showMap) this.closePage();
     this.syncToolbar();
-    this.renderMap();
+    this.renderList();
+  }
+
+  // ── Where the tab is: the list, a concept in its tree, or a card's map ───
+
+  getState(): Record<string, unknown> {
+    if (this.cardMap && this.selKey && this.selKey !== "new") return { page: "card-map", card: this.selKey };
+    if (this.pageKey) return { page: "concept", concept: this.pageKey };
+    return { page: "list" };
+  }
+
+  async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    const s = (state && typeof state === "object" ? state : {}) as BankState;
+    if (!this.bodyEl) this.pending = s;
+    else {
+      const before = JSON.stringify(this.getState());
+      this.applyState(s);
+      // A new place: Obsidian records the one before, so its back button returns there.
+      if (JSON.stringify(this.getState()) !== before) result.history = true;
+    }
+    await super.setState(state, result);
+  }
+
+  /** Go somewhere in the bank as a step that Obsidian's back and forward buttons can retrace. */
+  private navigate(next: BankState): void {
+    void this.leaf.setViewState({ type: VIEW_TYPE, state: { ...next } });
+  }
+
+  private applyState(s: BankState): void {
+    const key = s.page === "concept" && s.concept ? this.currentKey(s.concept) : null;
+    if (key) {
+      if (key !== this.pageKey) this.treeOpen = new Set([key]); // its cards show; the rest of the tree is folded
+      this.pageKey = key;
+      this.cardMap = false;
+      this.unfoldOpenCard();
+    } else if (s.page === "card-map" && s.card) {
+      const c = this.store.get(s.card);
+      // Back to another card's map: open that card, unless the open one has unsaved changes.
+      if (c && s.card !== this.selKey && !this.dirty) this.openCard(c);
+      this.pageKey = null;
+      this.cardMap = !!this.original && this.selKey !== "new";
+    } else {
+      this.leavePage();
+    }
+    this.renderConcepts();
+    this.renderList();
+    this.renderPage();
+  }
+
+  /** Show a concept in its tree (a step in the history, like following a link). */
+  openPage(key: string): void {
+    const k = this.currentKey(key);
+    if (k) this.navigate({ page: "concept", concept: k });
+  }
+
+  /** Back to the card list (a step in the history). */
+  private closePage(): void {
+    this.navigate({ page: "list" });
+  }
+
+  /** Back to the card list without a step in the history: a filter or a search changed, so show its result. */
+  private leavePage(): void {
+    this.pageKey = null;
+    this.cardMap = false;
   }
 
   /** Open the editor on a new card, appended to the note it is created in. */
@@ -254,9 +343,10 @@ export class BankView extends ItemView {
     this.plannedIds = new Map([["new", newId(new Set(this.idsIn(path)))]]);
     this.draft = { q: "", a: "", source: "", deck: "", conns: [] };
     this.dirty = false;
-    if (this.pageKey) this.closePage(false);
+    this.cardMap = false; // a new card has no map yet
     this.renderList();
     this.renderEditor();
+    this.renderPage();
     this.editorEl.querySelector<HTMLElement>(".bt-q")?.focus();
   }
 
@@ -271,6 +361,7 @@ export class BankView extends ItemView {
   // ── Store updates ────────────────────────────────────────────────────────
 
   private onStoreChange(): void {
+    this.trees = null;
     if (this.selKey && this.selKey !== "new" && this.original) {
       if (!this.store.get(this.selKey)) {
         // The card may have just received an id: follow it by line.
@@ -298,22 +389,47 @@ export class BankView extends ItemView {
 
   private conceptName(key: string): string {
     if (key === NO_CONCEPT) return "No concepts";
-    return this.store.allConcepts().find((e) => e.concept.key === key)?.concept.name || "";
+    return this.bankTrees().names.get(key)?.name || "";
   }
 
+  /** A concept by its key (a stand-in if it's gone). */
+  private conceptOf(key: string): Concept {
+    return this.bankTrees().names.get(key) || { key, name: key.replace(/^\?/, ""), linkpath: key.replace(/^\?/, ""), exists: false };
+  }
+
+  /** Where you are: the list and its filters, a concept with the path down its tree (each step clickable), or a card's map. */
   private renderCrumbs(): void {
     const el = this.crumbsEl;
     el.empty();
     setIcon(el.createSpan({ cls: "bt-crumbs-icon" }), "layers");
     const home = el.createSpan({ cls: "bt-crumbs-home", text: "Flashcard bank" });
-    const here = this.pageKey
-      ? this.conceptName(this.pageKey)
-      : [this.unanswered ? "Unanswered" : "", this.deck === null ? "" : this.deckName(this.deck), this.concept ? this.conceptName(this.concept) : ""].filter(Boolean).join(" · ") || "All cards";
-    if (this.pageKey) {
+    const sep = () => el.createSpan({ cls: "bt-crumbs-sep", text: "/" });
+    if (this.pageKey || this.cardMap) {
       home.addClass("is-link");
+      home.setAttr("title", "Back to the card list");
       home.addEventListener("click", () => this.closePage());
     }
-    el.createSpan({ cls: "bt-crumbs-sep", text: "/" });
+    if (this.cardMap) {
+      sep();
+      el.createSpan({ cls: "bt-crumbs-here", text: "Card map" });
+      return;
+    }
+    if (this.pageKey) {
+      const path = this.treePath(this.pageKey);
+      path.forEach((k, i) => {
+        sep();
+        if (i === path.length - 1) {
+          el.createSpan({ cls: "bt-crumbs-here", text: this.conceptName(k) });
+          return;
+        }
+        const step = el.createSpan({ cls: "bt-crumbs-step", text: this.conceptName(k) });
+        step.setAttr("title", "Show " + this.conceptName(k) + " in its tree");
+        step.addEventListener("click", () => this.openPage(k));
+      });
+      return;
+    }
+    const here = [this.unanswered ? "Unanswered" : "", this.deck === null ? "" : this.deckName(this.deck), this.concept ? this.conceptName(this.concept) : ""].filter(Boolean).join(" · ") || "All cards";
+    sep();
     el.createSpan({ cls: "bt-crumbs-here", text: here });
   }
 
@@ -340,12 +456,12 @@ export class BankView extends ItemView {
 
   private setFilter(which: "source" | "note", value: string): void {
     this[which] = value;
-    this.showList();
-    if (this.pageKey) this.closePage(false);
+    this.leavePage();
     (which === "source" ? this.sourceSel : this.noteSel).value = value;
     this.renderFilterButton();
     this.renderConcepts();
     this.renderList();
+    this.renderPage();
   }
 
   private fieldOf(c: Card, name: string): string {
@@ -406,7 +522,7 @@ export class BankView extends ItemView {
     const cards = this.store.all();
     const list = this.store.allConcepts().sort((x, y) => y.cards.length - x.cards.length || x.concept.name.localeCompare(y.concept.name));
     if (this.concept && this.concept !== NO_CONCEPT) this.concept = this.currentKey(this.concept) ?? "";
-    if (this.pageKey) this.pageKey = this.currentKey(this.pageKey) ?? this.pageKey;
+    if (this.pageKey) this.pageKey = this.currentKey(this.pageKey);
     const decks = new Set<string>();
     let noDeck = 0;
     for (const c of cards) {
@@ -451,23 +567,28 @@ export class BankView extends ItemView {
       }
     }
 
-    // Concepts: the name opens the concept page, the filter icon filters the list.
+    // Concepts, as trees: each whole with its parts indented under it, then the concepts in no tree yet.
+    // The name shows the concept in its tree; the filter icon filters the list. The count is the cards that ask about it.
     const body = this.sideSection(side, "concepts", "Concepts", "share-2");
     this.conceptsEl = body;
     const forConcept = cards.filter((c) => this.matches(c, "concept"));
-    const counts = new Map<string, number>();
-    for (const c of forConcept) for (const k of this.store.conceptsOf(c)) counts.set(k.key, (counts.get(k.key) || 0) + 1);
-    for (const e of list) {
-      const k = e.concept;
-      const n = counts.get(k.key) || 0;
+    const inView = new Set(forConcept.map(cardKey));
+    const { model, forest, names } = this.bankTrees();
+    const rows = outline(forest);
+    rows.forEach((r, i) => {
+      const k = names.get(r.key);
+      if (!k) return;
+      if (!r.inTree && i > 0 && rows[i - 1]?.inTree) body.createDiv({ cls: "bt-side-label", text: "Not in a tree" });
+      const n = (model.about.get(k.key) || []).filter((x) => inView.has(x)).length;
       const filtered = this.concept === k.key;
-      const row = this.conceptRow(k.key, k.name, n, (k.exists ? "" : " is-ghost") + (n || filtered ? "" : " is-empty"), filtered || this.pageKey === k.key, () => this.openPage(k.key));
-      row.setAttr("title", k.name + (k.exists ? "" : " · no note yet") + " · click to open its page");
+      const cls = "bt-concept-row bt-depth-" + Math.min(r.depth, 4) + (k.exists ? "" : " is-ghost") + (n || filtered ? "" : " is-empty");
+      const row = this.conceptRow(k.key, k.name, n, cls, filtered || this.pageKey === k.key, () => this.openPage(k.key));
+      row.setAttr("title", k.name + (k.exists ? "" : " · no note yet") + " · click to see it in its tree");
       const f = row.createSpan({ cls: "bt-tree-filter" + (filtered ? " is-on" : ""), attr: { "aria-label": filtered ? "Stop filtering by this concept" : "Filter the cards by this concept" } });
       setIcon(f, "filter");
       f.addEventListener("click", (ev) => { ev.stopPropagation(); this.setConcept(k.key); });
       row.insertBefore(f, row.querySelector(".bt-tree-count")); // keep the counts aligned with the decks'
-    }
+    });
     const none = forConcept.filter((c) => !this.store.conceptsOf(c).length).length;
     if (cards.some((c) => !this.store.conceptsOf(c).length)) {
       this.conceptRow(NO_CONCEPT, "No concepts", none, " is-muted" + (none ? "" : " is-empty"), this.concept === NO_CONCEPT, () => this.setConcept(NO_CONCEPT));
@@ -512,8 +633,7 @@ export class BankView extends ItemView {
     this.concept = "";
     this.deck = null;
     this.unanswered = false;
-    this.showList();
-    if (this.pageKey) this.closePage();
+    if (this.pageKey || this.cardMap) this.closePage(); // a step back to the list
     else {
       this.renderConcepts();
       this.renderList();
@@ -523,28 +643,28 @@ export class BankView extends ItemView {
   /** Filter the bank by a concept (clicking the active one again clears it). Combines with the deck filter. */
   private setConcept(key: string): void {
     this.concept = this.concept === key && key !== "" ? "" : key;
-    this.showList();
-    if (this.pageKey) this.closePage(false);
+    this.leavePage();
     this.renderConcepts();
     this.renderList();
+    this.renderPage();
   }
 
   /** Show only the cards without an answer (combines with every other filter). */
   private setUnanswered(on: boolean): void {
     this.unanswered = on;
-    this.showList();
-    if (this.pageKey) this.closePage(false);
+    this.leavePage();
     this.renderConcepts();
     this.renderList();
+    this.renderPage();
   }
 
   /** Filter the bank by a deck and its sub-decks (clicking the active one again clears it). Combines with the concept filter. */
   private setDeck(deck: string | null): void {
     this.deck = this.deck === deck ? null : deck;
-    this.showList();
-    if (this.pageKey) this.closePage(false);
+    this.leavePage();
     this.renderConcepts();
     this.renderList();
+    this.renderPage();
   }
 
   // ── List ─────────────────────────────────────────────────────────────────
@@ -562,7 +682,7 @@ export class BankView extends ItemView {
       const t = c.createSpan({ cls: "bt-filter-chip-text", text });
       if (open) {
         t.addClass("is-link");
-        t.setAttr("title", "Open the concept page");
+        t.setAttr("title", "Show the concept in its tree");
         t.addEventListener("click", open);
       }
       const x = c.createSpan({ cls: "bt-filter-chip-x", attr: { "aria-label": "Remove this filter" } });
@@ -577,14 +697,167 @@ export class BankView extends ItemView {
     }
     if (this.source) chip("book-open", this.source, () => this.setFilter("source", ""));
     if (this.note) chip("file-text", noteName(this.note), () => this.setFilter("note", ""));
+    const keep = this.listEl.scrollTop;
     this.listEl.empty();
     if (!hits.length) {
       this.listEl.createDiv({ cls: "bt-empty", text: all.length ? "No cards match." : "No cards yet. List items tagged " + this.cfg.tag + " show up here." });
+    } else if (this.cfg.listLayout === "map") {
+      this.renderListMap(hits);
+      this.listEl.scrollTop = keep;
     } else {
       for (const c of hits) this.cardRow(this.listEl, c);
     }
     this.renderCrumbs();
-    this.renderMap();
+  }
+
+  /**
+   * The listed cards as a map: the trees that these cards' links make (only these cards: pick a
+   * source and see its structure), each concept with its cards under it; then the concepts in no
+   * tree, and last the cards that link no concept.
+   */
+  private renderListMap(hits: Card[]): void {
+    const model = buildModel(this.sides(hits));
+    const forest = buildForest(model, this.byName);
+    const box = this.listEl.createDiv({ cls: "bt-tmap" });
+    const ctx: TreeCtx = {
+      where: "list",
+      model,
+      isOpen: (k) => !this.listFolded.has(k),
+      toggle: (k) => {
+        if (this.listFolded.has(k)) this.listFolded.delete(k);
+        else this.listFolded.add(k);
+        this.renderList();
+      },
+    };
+    for (const n of [...forest.trees, ...forest.loose]) this.drawNode(box, n, ctx, 0);
+    if (forest.none.length) this.drawNoConcept(box, forest.none, ctx);
+  }
+
+  // ── Trees ────────────────────────────────────────────────────────────────
+
+  /** The trees of the whole bank, and its concepts by key (rebuilt after any change to the cards). */
+  private bankTrees(): { model: Model; forest: Forest; names: Map<string, Concept> } {
+    if (this.trees) return this.trees;
+    const names = new Map(this.store.allConcepts().map((e) => [e.concept.key, e.concept] as const));
+    this.trees = { model: buildModel(this.sides(this.store.all())), forest: { trees: [], loose: [], none: [] }, names };
+    this.trees.forest = buildForest(this.trees.model, this.byName);
+    return this.trees;
+  }
+
+  /** Each card's concepts by side, in the bank's order (note by note, top to bottom). */
+  private sides(cards: Card[]): CardSides[] {
+    return this.sorted([...cards]).map((c) => {
+      const s = this.store.sidesOf(c);
+      return { key: cardKey(c), q: s.q.map((k) => k.key), a: s.a.map((k) => k.key) };
+    });
+  }
+
+  private byName = (a: string, b: string): number => this.conceptName(a).localeCompare(this.conceptName(b));
+
+  /** From the top of a concept's tree down to it (just the concept when it's in no tree). */
+  private treePath(key: string): string[] {
+    const t = findTree(this.bankTrees().forest, key);
+    return (t && pathTo(t, key)) || [key];
+  }
+
+  /**
+   * A concept in a tree, drawn downward: its name (click: show it in its tree), the number of cards
+   * that ask about it, then its cards when it's open, then its parts.
+   */
+  private drawNode(parent: HTMLElement, n: TreeNode, ctx: TreeCtx, depth: number): void {
+    const k = this.conceptOf(n.key);
+    const asks = ctx.model.about.get(n.key) || [];
+    const sel = ctx.sel === n.key;
+    const onPath = !sel && !!ctx.path?.includes(n.key);
+    const node = parent.createDiv({ cls: "bt-tnode" + (depth ? "" : " is-top") + (sel ? " is-sel" : "") + (onPath ? " is-path" : "") + (asks.length ? "" : " is-hollow") });
+    node.setAttr("data-key", n.key);
+    const row = node.createDiv({ cls: "bt-trow" });
+    const open = n.cards.length > 0 && ctx.isOpen(n.key);
+    const fold = row.createSpan({ cls: "bt-tfold" });
+    if (n.cards.length) {
+      setIcon(fold, open ? "chevron-down" : "chevron-right");
+      fold.setAttr("aria-label", open ? "Hide its cards" : "Show its cards");
+      fold.addEventListener("click", () => ctx.toggle(n.key));
+    }
+    const name = row.createSpan({ cls: "bt-tname" + (k.exists ? "" : " is-ghost"), text: k.name });
+    name.setAttr("title", sel ? k.name : "Show " + k.name + " in its tree");
+    name.addEventListener("click", () => this.openPage(n.key));
+    const count = row.createSpan({ cls: "bt-tcount", text: String(asks.length) });
+    count.setAttr("title", asks.length ? plural(asks.length, "card") + " ask about it" : "No card asks about it yet");
+    if (asks.some((x) => !this.store.get(x)?.a.trim())) {
+      const dot = row.createSpan({ cls: "bt-tdot" });
+      dot.setAttr("title", "A card here has no answer yet");
+    }
+    const body = node.createDiv({ cls: "bt-tbody" });
+    if (open) {
+      const cards = body.createDiv({ cls: "bt-tcards" });
+      for (const key of n.cards) {
+        const c = this.store.get(key);
+        if (c) this.treeCard(cards, c, ctx.where);
+      }
+    }
+    for (const ch of n.children) this.drawNode(body, ch, ctx, depth + 1);
+  }
+
+  /** The listed cards that link no concept, as the map's last group. */
+  private drawNoConcept(parent: HTMLElement, keys: string[], ctx: TreeCtx): void {
+    const node = parent.createDiv({ cls: "bt-tnode is-top is-plain" });
+    const row = node.createDiv({ cls: "bt-trow" });
+    const open = ctx.isOpen(NO_CONCEPT);
+    const fold = row.createSpan({ cls: "bt-tfold" });
+    setIcon(fold, open ? "chevron-down" : "chevron-right");
+    fold.setAttr("aria-label", open ? "Hide these cards" : "Show these cards");
+    fold.addEventListener("click", () => ctx.toggle(NO_CONCEPT));
+    const name = row.createSpan({ cls: "bt-tname", text: "No concept" });
+    name.setAttr("title", "Cards that don't link a concept yet");
+    name.addEventListener("click", () => ctx.toggle(NO_CONCEPT));
+    row.createSpan({ cls: "bt-tcount", text: String(keys.length) });
+    if (!open) return;
+    const cards = node.createDiv({ cls: "bt-tbody" }).createDiv({ cls: "bt-tcards" });
+    for (const key of keys) {
+      const c = this.store.get(key);
+      if (c) this.treeCard(cards, c, ctx.where);
+    }
+  }
+
+  /** A card in a tree: its question (click to edit the card) and its answer, shown with the + on its left. */
+  private treeCard(parent: HTMLElement, c: Card, where: string): void {
+    const key = cardKey(c);
+    const id = where + "\n" + key;
+    const item = parent.createDiv({ cls: "bt-tcard" + (key === this.selKey ? " is-active" : "") });
+    item.setAttr("data-card", key);
+    const tog = item.createSpan({ cls: "bt-tcard-tog" });
+    const text = item.createDiv({ cls: "bt-tcard-text" });
+    const q = text.createDiv({ cls: "bt-tcard-q", text: readable(c.q) || "(no question)" });
+    q.setAttr("title", "Edit this card");
+    q.addEventListener("click", () => this.selectCard(c));
+    const ans = text.createDiv({ cls: "bt-tcard-a" });
+    const draw = () => {
+      const open = this.shownAnswers.has(id);
+      item.toggleClass("is-open", open);
+      tog.empty();
+      setIcon(tog, open ? "minus" : "plus");
+      tog.setAttr("aria-label", open ? "Hide the answer" : "Show the answer");
+      ans.empty();
+      if (!open) return;
+      if (c.a.trim()) {
+        this.richText(ans, c.a, c.path);
+        return;
+      }
+      const na = ans.createDiv({ cls: "bt-card-na" });
+      setIcon(na.createSpan(), "help-circle");
+      na.createSpan({ text: "No answer yet · " });
+      const go = na.createSpan({ cls: "bt-pc-answer", text: "Answer it" });
+      go.addEventListener("click", () => {
+        if (this.selectCard(c)) this.editorEl.querySelector<HTMLElement>(".bt-a")?.focus();
+      });
+    };
+    tog.addEventListener("click", () => {
+      if (this.shownAnswers.has(id)) this.shownAnswers.delete(id);
+      else this.shownAnswers.add(id);
+      draw();
+    });
+    draw();
   }
 
   private cardRow(parent: HTMLElement, c: Card): void {
@@ -665,24 +938,26 @@ export class BankView extends ItemView {
         const card = target ? this.store.get(target) : undefined;
         if (card) {
           span.setAttr("title", "Open card: " + plainValue(card.q));
-          span.addEventListener("click", (e) => { e.stopPropagation(); this.editFromPage(card); });
+          span.addEventListener("click", (e) => { e.stopPropagation(); this.selectCard(card); });
         }
       } else {
         const k = this.store.conceptOf(l, path);
         const span = el.createSpan({ cls: "bt-concept-link" + (k.exists ? "" : " is-ghost"), text: shown });
-        span.setAttr("title", "Open the page of " + k.name);
+        span.setAttr("title", "Show " + k.name + " in its tree");
         span.addEventListener("click", (e) => { e.stopPropagation(); this.openPage(k.key); });
       }
     }
     if (pos < text.length) el.appendChild(document.createTextNode(text.slice(pos)));
   }
 
-  private selectCard(c: Card): void {
+  /** Open a card in the editor. False when the open card has unsaved changes (a second click discards them). */
+  private selectCard(c: Card): boolean {
     const key = cardKey(c);
-    if (key === this.selKey) return;
-    if (!this.confirmDiscard(key)) return;
+    if (key === this.selKey) return true;
+    if (!this.confirmDiscard(key)) return false;
     this.rememberScroll();
     this.openCard(c);
+    return true;
   }
 
   /** On narrow screens the list hides while the editor is open: remember where it was. */
@@ -710,273 +985,117 @@ export class BankView extends ItemView {
     if (!c.id && !this.plannedIds.has(this.selKey)) this.plannedIds.set(this.selKey, newId(new Set(this.idsIn(c.path))));
     this.renderList();
     this.renderEditor();
+    this.unfoldOpenCard();
+    if (this.pageKey || this.cardMap) this.renderPage(); // the tree marks the open card; the map centers on it
   }
 
-  // ── Concept map ──────────────────────────────────────────────────────────
-
-  private renderMap(): void {
-    if (!this.mapEl) return;
-    this.mapEl.empty();
-    if (!this.cfg.showMap) return;
-    const focus = this.selKey === "new" ? null : this.original;
-    drawConceptMap(this.mapEl, this.store, focus, (c) => this.selectCard(c), (k) => this.openPage(k.key), () => this.backToCard(), (tools) => {
-      const exp = this.cfg.mapExpanded;
-      const b = tools.createEl("button", { cls: "bt-map-expand", attr: { "aria-label": exp ? "Show the list again" : "Expand the map" } });
-      setIcon(b.createSpan(), exp ? "minimize-2" : "maximize-2");
-      b.createSpan({ text: exp ? "Back to list" : "Expand" });
-      b.addEventListener("click", () => this.setMapExpanded(!exp));
-    });
+  /** In the concept view, unfold the concepts the open card sits under, so you see where it is. */
+  private unfoldOpenCard(): void {
+    if (!this.pageKey || !this.selKey) return;
+    const sel = this.selKey;
+    const t = findTree(this.bankTrees().forest, this.pageKey);
+    const walk = (n: TreeNode) => {
+      if (n.cards.includes(sel)) this.treeOpen.add(n.key);
+      n.children.forEach(walk);
+    };
+    if (t) walk(t);
   }
 
-  private setMapExpanded(on: boolean): void {
-    this.cfg.mapExpanded = on;
-    if (on) this.cfg.showMap = true;
-    void this.plugin.saveSettings();
-    this.syncToolbar();
-    this.renderMap();
-  }
-
-  /** A filter changed: if the expanded map is hiding the list, bring the list back so the result shows. */
-  private showList(): void {
-    if (this.cfg.showMap && this.cfg.mapExpanded) this.setMapExpanded(false);
-  }
-
-  /** From the map: back to the open card in the list (and the editor). */
-  private backToCard(): void {
-    this.showList();
-    this.listEl.querySelector<HTMLElement>(".bt-card.is-active")?.scrollIntoView({ block: "nearest" });
-  }
-
-  // ── Concept page ─────────────────────────────────────────────────────────
-
-  /** Open a concept's page in place of the list and editor (the editor keeps its state). */
-  openPage(key: string): void {
-    if (!this.store.allConcepts().some((e) => e.concept.key === key)) return;
-    if (this.pageKey !== key) {
-      this.pageKey = key;
-      this.pageTab = "overview";
-      this.pageOpen = new Set();
-    }
-    this.renderConcepts();
-    this.renderPage();
-    this.pageEl.scrollTop = 0;
-  }
-
-  private closePage(render = true): void {
-    this.pageKey = null;
-    this.bodyEl.removeClass("has-page");
-    this.pageEl.empty();
-    if (render) {
-      this.renderConcepts();
-      this.renderList();
-    }
-  }
-
-  /** Leave the page and open a card in the editor, with the list showing the page's concept. */
-  private editFromPage(c: Card, toAnswer = false): void {
-    if (this.pageKey) {
-      this.concept = this.pageKey;
-      if (this.deck !== null && !this.inDeck(c, this.deck)) this.deck = null; // keep the card in sight
-      if (this.unanswered && c.a.trim()) this.unanswered = false;
-      this.closePage();
-    }
-    this.selectCard(c);
-    if (toAnswer) this.editorEl.querySelector<HTMLElement>(".bt-a")?.focus();
-  }
-
-  private conceptCards(key: string): Card[] {
-    const e = this.store.allConcepts().find((x) => x.concept.key === key);
-    return e ? this.sorted(e.cards.map((k) => this.store.get(k)).filter((x): x is Card => !!x)) : [];
-  }
-
-  /** The other concepts that share cards with this one, most shared first. */
-  private nearby(key: string, cards: Card[]): ConceptEntry[] {
-    const near = new Map<string, ConceptEntry>();
-    for (const c of cards) {
-      for (const o of this.store.conceptsOf(c)) {
-        if (o.key === key) continue;
-        const e = near.get(o.key) || { concept: o, cards: [] };
-        if (!e.cards.includes(c)) e.cards.push(c);
-        near.set(o.key, e);
-      }
-    }
-    return Array.from(near.values()).sort((a, b) => b.cards.length - a.cards.length || a.concept.name.localeCompare(b.concept.name));
-  }
+  // ── The middle column: a concept in its tree, or the open card's map ─────
 
   private renderPage(): void {
     const el = this.pageEl;
     if (!el) return;
-    const keep = el.scrollTop;
+    if (this.pageKey) this.pageKey = this.currentKey(this.pageKey); // gone (its last card changed): back to the list
+    if (this.cardMap && (!this.original || this.selKey === "new")) this.cardMap = false;
+    const shown = this.cardMap ? "map\n" + this.selKey : this.pageKey ? "concept\n" + this.pageKey : "";
+    const keep = shown === this.pageShown ? el.scrollTop : 0;
+    this.pageShown = shown;
     el.empty();
-    if (this.pageKey) this.pageKey = this.currentKey(this.pageKey) ?? this.pageKey;
-    const entry = this.pageKey ? this.store.allConcepts().find((e) => e.concept.key === this.pageKey) : undefined;
-    if (this.pageKey && !entry) {
-      // The concept is gone (its last card changed): back to the bank.
-      this.closePage();
-      return;
-    }
-    this.bodyEl.toggleClass("has-page", !!entry);
-    if (!entry) return;
-    const k = entry.concept;
-    const cards = this.conceptCards(k.key);
-    const near = this.nearby(k.key, cards);
-    const sources = new Map<string, number>();
-    for (const c of cards) for (const s of new Set(this.store.sourcesOf(c))) sources.set(s, (sources.get(s) || 0) + 1);
-
-    const head = el.createDiv({ cls: "bt-page-head" });
-    const titles = head.createDiv();
-    titles.createDiv({ cls: "bt-page-kicker", text: "Concept overview" });
-    const h = titles.createDiv({ cls: "bt-page-title", text: k.name });
-    if (!k.exists) h.createSpan({ cls: "bt-page-ghost", text: "no note yet" });
-    const mentions = this.notesMentioning(k);
-    titles.createDiv({
-      cls: "bt-page-stats",
-      text: [plural(cards.length, "card"), plural(sources.size, "source"), plural(near.length, "connected concept"), mentions.length ? plural(mentions.length, "note") : ""].filter(Boolean).join(" · "),
-    });
-    const acts = head.createDiv({ cls: "bt-page-actions" });
-    const show = acts.createEl("button");
-    setIcon(show.createSpan(), "filter");
-    show.createSpan({ text: "Show in bank" });
-    show.addEventListener("click", () => {
-      this.concept = k.key;
-      this.showList();
-      this.closePage();
-    });
-    const note = acts.createEl("button");
-    setIcon(note.createSpan(), k.exists ? "file-text" : "file-plus");
-    note.createSpan({ text: k.exists ? "Open note" : "Create note" });
-    note.addEventListener("click", () => { void this.openConceptNote(k, cards[0]?.path || ""); });
-
-    const tabs = el.createDiv({ cls: "bt-tabs" });
-    for (const [id, label] of [["overview", "Overview"], ["connections", "Connections"]] as const) {
-      const t = tabs.createEl("button", { cls: "bt-tab" + (this.pageTab === id ? " is-active" : ""), text: label });
-      t.addEventListener("click", () => {
-        this.pageTab = id;
-        this.renderPage();
-      });
-    }
-
-    if (this.pageTab === "overview") {
-      const grid = el.createDiv({ cls: "bt-page-grid" });
-      const main = grid.createDiv({ cls: "bt-page-main" });
-      main.createDiv({ cls: "bt-page-h", text: "What you've captured" });
-      for (const c of cards) this.pageCard(main, c, "", "overview");
-      const side = grid.createDiv({ cls: "bt-page-side" });
-      side.createDiv({ cls: "bt-page-h", text: "Explore nearby" });
-      if (!near.length) side.createDiv({ cls: "bt-muted", text: "No card links this concept to another one yet." });
-      for (const n of near) {
-        const tile = side.createDiv({ cls: "bt-near" + (n.concept.exists ? "" : " is-ghost") });
-        tile.createDiv({ cls: "bt-near-name", text: n.concept.name });
-        tile.createDiv({ cls: "bt-near-count", text: plural(n.cards.length, "shared card") + " →" });
-        tile.addEventListener("click", () => this.openPage(n.concept.key));
-      }
-      side.createDiv({ cls: "bt-page-h bt-page-h-gap", text: "Sources in these cards" });
-      if (!sources.size) side.createDiv({ cls: "bt-muted", text: "These cards don't name a source." });
-      for (const [s, n] of Array.from(sources.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-        const row = side.createDiv({ cls: "bt-page-source" });
-        row.createSpan({ text: s });
-        row.createSpan({ cls: "bt-tree-count", text: " " + n });
-        row.setAttr("title", "Show these cards from " + s);
-        row.addEventListener("click", () => {
-          this.concept = k.key;
-          this.source = s;
-          this.showList();
-          this.closePage(false);
-          this.renderFilters();
-          this.renderConcepts();
-          this.renderList();
-        });
-      }
-      side.createDiv({ cls: "bt-page-h bt-page-h-gap", text: "Notes that mention it" });
-      if (!mentions.length) side.createDiv({ cls: "bt-muted", text: "No other note links to it outside a card." });
-      for (const f of mentions) {
-        const row = side.createDiv({ cls: "bt-page-note" });
-        setIcon(row.createSpan(), "file-text");
-        row.createSpan({ text: f.basename });
-        row.setAttr("title", f.path);
-        row.addEventListener("click", () => { void this.app.workspace.getLeaf("tab").openFile(f); });
-      }
-    } else {
-      const box = el.createDiv({ cls: "bt-conns" });
-      box.createDiv({ cls: "bt-muted bt-conns-hint", text: "Cards that link " + k.name + " to another concept. Open a card to read its answer, or click a concept to go to its page." });
-      if (!near.length) box.createDiv({ cls: "bt-empty", text: "No card links " + k.name + " to another concept yet." });
-      for (const n of near) {
-        const g = box.createDiv({ cls: "bt-conn-group" });
-        const gh = g.createDiv({ cls: "bt-conn-head" });
-        gh.createSpan({ text: k.name });
-        setIcon(gh.createSpan({ cls: "bt-conn-arrow" }), "arrow-left-right");
-        const other = gh.createSpan({ cls: "bt-concept-link" + (n.concept.exists ? "" : " is-ghost"), text: n.concept.name });
-        other.addEventListener("click", () => this.openPage(n.concept.key));
-        gh.createSpan({ cls: "bt-tree-count", text: plural(n.cards.length, "card") });
-        for (const c of n.cards) this.pageCard(g, c, "↳", n.concept.key);
-      }
-    }
+    this.bodyEl.toggleClass("has-page", !!shown);
+    if (this.cardMap && this.original) this.renderCardMap(el, this.original);
+    else if (this.pageKey) this.renderConceptView(el, this.pageKey);
     el.scrollTop = keep;
+    if (!keep) el.querySelector<HTMLElement>(".bt-tnode.is-sel")?.scrollIntoView({ block: "nearest" });
+    this.renderCrumbs();
   }
 
   /**
-   * The notes that link to a concept outside their cards, alphabetically. Links
-   * are matched like concepts (display names and headings lead to the same note;
-   * a concept without a note is matched by name). The concept's own note and
-   * excluded folders are left out.
+   * A concept in its tree: the whole tree it belongs to, drawn downward from the top, with this
+   * concept marked and its cards showing. Click another concept to move to it; click a question to
+   * edit the card (the tree stays); the + shows a card's answer.
    */
-  private notesMentioning(k: Concept): TFile[] {
-    const mc = this.app.metadataCache;
-    const sources = new Set<string>();
-    if (k.exists) {
-      for (const [src, dests] of Object.entries(mc.resolvedLinks)) if (dests[k.key]) sources.add(src);
-    } else {
-      for (const [src, dests] of Object.entries(mc.unresolvedLinks)) {
-        if (Object.keys(dests).some((d) => this.store.conceptOf({ raw: d, linkpath: d.split("#")[0] ?? d, blockId: null, alias: "" }, src).key === k.key)) sources.add(src);
+  private renderConceptView(el: HTMLElement, key: string): void {
+    const { model, forest } = this.bankTrees();
+    const k = this.conceptOf(key);
+    const tree: TreeNode = findTree(forest, key) || { key, children: [], cards: [...(model.about.get(key) || [])] };
+    const path = pathTo(tree, key) || [key];
+    const asks = model.about.get(key) || [];
+    const whole = path.length > 1 ? path[path.length - 2] : undefined;
+    const parts = (model.kids.get(key) || []).length;
+    const named = (model.named.get(key) || []).map((x) => this.store.get(x)).filter((x): x is Card => !!x);
+
+    const head = el.createDiv({ cls: "bt-page-head" });
+    const titles = head.createDiv();
+    const h = titles.createDiv({ cls: "bt-page-title", text: k.name });
+    if (!k.exists) h.createSpan({ cls: "bt-page-ghost", text: "no note yet" });
+    const stats = titles.createDiv({ cls: "bt-page-stats" });
+    stats.appendText([plural(asks.length, "card"), parts ? plural(parts, "part") : ""].filter(Boolean).join(" · "));
+    if (whole) {
+      stats.appendText(" · part of ");
+      const up = stats.createSpan({ cls: "bt-link", text: this.conceptName(whole) });
+      up.addEventListener("click", () => this.openPage(whole));
+    }
+    const acts = head.createDiv({ cls: "bt-page-actions" });
+    const note = acts.createEl("button");
+    setIcon(note.createSpan(), k.exists ? "file-text" : "file-plus");
+    note.createSpan({ text: k.exists ? "Open note" : "Create note" });
+    const from = this.store.get(asks[0] || "")?.path || named[0]?.path || "";
+    note.addEventListener("click", () => { void this.openConceptNote(k, from); });
+
+    if (!asks.length) {
+      // A part that no card asks about yet: say where it's named.
+      const gap = el.createDiv({ cls: "bt-tgap" });
+      gap.createDiv({ text: "No card asks about " + k.name + " yet." });
+      if (named.length) {
+        const line = gap.createDiv({ cls: "bt-muted" });
+        line.appendText("Named in: ");
+        named.forEach((c, i) => {
+          if (i) line.appendText(" · ");
+          const a = line.createSpan({ cls: "bt-link", text: readable(c.q) || "(no question)" });
+          a.addEventListener("click", () => this.selectCard(c));
+        });
       }
     }
-    const out: TFile[] = [];
-    for (const path of sources) {
-      if (path === k.key || this.store.excluded(path)) continue;
-      const f = this.app.vault.getAbstractFileByPath(path);
-      if (!(f instanceof TFile)) continue;
-      const cards = this.store.byPath.get(path) || [];
-      const inCard = (line: number) => cards.some((c) => line >= c.line && line <= c.endLine);
-      const links = mc.getFileCache(f)?.links || [];
-      const outside = links.some((l) => {
-        if (inCard(l.position.start.line) || l.link.includes("#^")) return false; // inside a card, or a link to a card
-        const linkpath = l.link.split("#")[0] ?? "";
-        return !!linkpath.trim() && this.store.conceptOf({ raw: l.original, linkpath, blockId: null, alias: "" }, path).key === k.key;
-      });
-      if (outside) out.push(f);
-    }
-    return out.sort((a, b) => a.basename.localeCompare(b.basename));
+    const box = el.createDiv({ cls: "bt-tmap bt-tmap-page" });
+    this.drawNode(box, tree, {
+      where: "concept",
+      model,
+      sel: key,
+      path,
+      isOpen: (x) => this.treeOpen.has(x),
+      toggle: (x) => {
+        if (this.treeOpen.has(x)) this.treeOpen.delete(x);
+        else this.treeOpen.add(x);
+        this.renderPage();
+      },
+    }, 0);
   }
 
-  /** A card on the concept page: the question, with the answer and its details shown on click. */
-  private pageCard(parent: HTMLElement, c: Card, mark: string, where: string): void {
-    const key = where + "\n" + cardKey(c); // the same card can show in several places, each opens on its own
-    const item = parent.createDiv({ cls: "bt-pc" + (this.pageOpen.has(key) ? " is-open" : "") });
-    const head = item.createDiv({ cls: "bt-pc-head" });
-    if (mark) head.createSpan({ cls: "bt-pc-mark", text: mark });
-    head.createSpan({ cls: "bt-pc-q", text: readable(c.q) || "(no question)" });
-    const tog = head.createSpan({ cls: "bt-pc-toggle" });
-    const body = item.createDiv({ cls: "bt-pc-body" });
-    if (c.a.trim()) this.richText(body.createDiv({ cls: "bt-pc-a" }), c.a, c.path);
-    else {
-      const na = body.createDiv({ cls: "bt-pc-na" });
-      setIcon(na.createSpan(), "help-circle");
-      na.createSpan({ text: "No answer yet · " });
-      const go = na.createSpan({ cls: "bt-pc-answer", text: "Answer it" });
-      go.addEventListener("click", (e) => { e.stopPropagation(); this.editFromPage(c, true); });
-    }
-    const meta = body.createDiv({ cls: "bt-pc-meta" });
-    this.metaItems(meta, c, false);
-    const edit = meta.createSpan({ cls: "bt-pc-edit", text: "Edit card" });
-    edit.addEventListener("click", (e) => { e.stopPropagation(); this.editFromPage(c); });
-    const draw = () => setIcon(tog, item.hasClass("is-open") ? "minus" : "plus");
-    draw();
-    head.addEventListener("click", () => {
-      item.toggleClass("is-open", !item.hasClass("is-open"));
-      if (item.hasClass("is-open")) this.pageOpen.add(key);
-      else this.pageOpen.delete(key);
-      draw();
-    });
+  /** The open card's map: its concepts, and the other cards about each. */
+  private renderCardMap(el: HTMLElement, c: Card): void {
+    const head = el.createDiv({ cls: "bt-page-head" });
+    const titles = head.createDiv();
+    titles.createDiv({ cls: "bt-page-kicker", text: "Card map" });
+    titles.createDiv({ cls: "bt-page-title bt-page-title-card", text: readable(c.q) || "(no question)" });
+    titles.createDiv({ cls: "bt-page-stats", text: "Click a concept to see it in its tree, or a card to open it and center the map on it." });
+    const box = el.createDiv({ cls: "bt-map" });
+    drawConceptMap(box, this.store, c, (x) => this.mapCard(x), (k) => this.openPage(k.key));
+  }
+
+  /** From the card map: open another card and center the map on it (a step in the history). */
+  private mapCard(c: Card): void {
+    if (this.selectCard(c)) this.navigate({ page: "card-map", card: cardKey(c) });
   }
 
   // ── Editor ───────────────────────────────────────────────────────────────
@@ -1020,7 +1139,7 @@ export class BankView extends ItemView {
     const nav = el.createDiv({ cls: "bt-ed-nav" });
     const back = nav.createEl("button", { cls: "bt-ed-back" });
     setIcon(back.createSpan(), "chevron-left");
-    back.createSpan({ text: "Cards" });
+    back.createSpan({ text: "Back" });
     back.addEventListener("click", () => {
       if (!this.confirmDiscard("close")) return;
       this.closeEditor();
@@ -1030,7 +1149,13 @@ export class BankView extends ItemView {
 
     const head = el.createDiv({ cls: "bt-ed-head" });
     head.createDiv({ cls: "bt-ed-title", text: isNew ? "New card" : "Edit card" });
-    if (c && !isNew) head.createDiv({ cls: "bt-ed-note", text: noteName(c.path) });
+    if (c && !isNew) {
+      head.createDiv({ cls: "bt-ed-note", text: noteName(c.path) });
+      const mb = head.createEl("button", { cls: "bt-ed-map" + (this.cardMap ? " is-active" : ""), attr: { "aria-label": "Show this card's map: its concepts and the other cards about them" } });
+      setIcon(mb.createSpan(), "network");
+      mb.createSpan({ text: "Map" });
+      mb.addEventListener("click", () => this.navigate({ page: "card-map", card: cardKey(c) }));
+    }
     const close = head.createEl("button", { cls: "clickable-icon bt-ed-close", attr: { "aria-label": "Close" } });
     setIcon(close, "x");
     close.addEventListener("click", () => {
@@ -1101,7 +1226,7 @@ export class BankView extends ItemView {
         chip.createSpan({ cls: "bt-chip-text", text: k.name });
         if (!k.exists) chip.createSpan({ cls: "bt-chip-note", text: "no note yet" });
         const hasPage = indexed.has(k.key);
-        chip.setAttr("title", hasPage ? "Open the concept page" : k.exists ? "Open the note" : "Create the note");
+        chip.setAttr("title", hasPage ? "Show the concept in its tree" : k.exists ? "Open the note" : "Create the note");
         chip.addEventListener("click", () => {
           if (hasPage) this.openPage(k.key);
           else void this.openConceptNote(k, pathNow());
@@ -1126,15 +1251,12 @@ export class BankView extends ItemView {
           drawConcepts();
         });
       }
-      viaLine.createSpan({ text: " · " });
-      const mapLink = viaLine.createSpan({ cls: "bt-link", text: this.cfg.showMap ? "Hide concept map" : "Concept map" });
-      mapLink.addEventListener("click", () => { this.toggleMap(); drawConcepts(); });
       if (!this.cfg.open.via) return;
       for (const g of groups) {
         const grp = viaBox.createDiv({ cls: "bt-via-group" });
         const h = grp.createDiv({ cls: "bt-via-head" });
         const name = h.createSpan({ cls: "bt-concept-link" + (g.concept.exists ? "" : " is-ghost"), text: g.concept.name });
-        name.setAttr("title", "Open the concept page");
+        name.setAttr("title", "Show the concept in its tree");
         name.addEventListener("click", () => this.openPage(g.concept.key));
         h.createSpan({ cls: "bt-tree-count", text: " " + g.cards.length });
         for (const o of g.cards) {
@@ -1144,7 +1266,7 @@ export class BankView extends ItemView {
       }
     };
 
-    // Related cards: only this card's own Related field. (Links from other cards show in the concept map.)
+    // Related cards: only this card's own Related field. (Links from other cards show in the card map.)
     const drawChips = () => {
       chips.empty();
       summarize();
@@ -1276,7 +1398,6 @@ export class BankView extends ItemView {
       }
     };
     saveBtn.addEventListener("click", () => { void doSave(); });
-    this.renderMap();
   }
 
   /** Open a concept's note in a new tab (Obsidian creates it if it doesn't exist yet). */
@@ -1299,8 +1420,10 @@ export class BankView extends ItemView {
     this.original = null;
     this.draft = null;
     this.dirty = false;
+    this.cardMap = false; // no card, no map
     this.renderList();
     this.renderEditor();
+    this.renderPage();
     if (this.narrow) this.listEl.scrollTop = this.listScroll;
   }
 
