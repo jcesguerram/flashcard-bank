@@ -2,9 +2,9 @@
 
 All notable changes to Flashcard Bank are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 1.5.0 — 2026-11-29
+## 2.0.0 — 2026-11-29
 
-Concepts now form knowledge trees, and the map moved to the center of the bank: one tab, with the decks and concepts on the left, the list, a concept's tree or a card's map in the middle, and the editor on the right.
+Concepts now form knowledge trees, and the map moved to the center of the bank: one tab, with the decks and concepts on the left, the list, a concept's tree or a card's map in the middle, and the editor on the right. It's a major version because concept pages and the map under the list are gone (see *Removed*). Your cards and settings carry over as they are: there's nothing to change in your notes.
 
 ### New
 
