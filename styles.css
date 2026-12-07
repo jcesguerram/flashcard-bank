@@ -242,6 +242,13 @@
 }
 .bt-card:hover { background: var(--background-modifier-hover); }
 .bt-card.is-active { background: var(--bt-tint); border-left-color: var(--interactive-accent); }
+.bt-card.is-picked { background: var(--bt-tint-strong); }
+.bt-list:focus { outline: none; }
+/* The bar over the list while cards are selected (Ctrl/Cmd-click, Shift-click). */
+.bt-pickbar { display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--bt-line); background: var(--bt-tint); font-size: var(--font-ui-small); }
+.bt-pickbar.is-on { display: flex; }
+.bt-pickbar-n { font-weight: var(--font-semibold); }
+.bt-pickbar-ids { color: var(--text-muted); margin-right: auto; }
 .bt-card-q { font-weight: var(--font-semibold); }
 .bt-card-a { color: var(--text-muted); font-size: var(--font-ui-small); margin-top: 2px; }
 .bt-card-na { display: flex; align-items: center; gap: 5px; font-style: italic; color: var(--text-faint); font-size: var(--font-ui-small); margin-top: 2px; }

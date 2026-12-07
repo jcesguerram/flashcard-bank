@@ -134,7 +134,7 @@ These two cards make a tree three levels deep: Capital ratio → Regulatory capi
 | **Search bar** | Searches questions, answers and every field. **Filter** opens a source filter (each linked file, plus any plain-text source) and a note filter; the button shows how many are on. **New card** opens an empty card. |
 | **Decks and concepts** (left) | *All cards* at the top shows the whole bank and clears the deck, concept and *Unanswered* filters. *Unanswered*, right below it, shows the cards that don't have an answer yet (it appears when there's at least one). Below it, two sections you can fold (the plugin remembers which are open). **Decks** lists every Anki deck your cards use, with sub-decks indented under their parent (`Finance::Banking` under *Finance*); click one to show its cards, sub-decks included. *No deck* lists the cards that aren't synced with Anki. The section only appears when some card has a deck. **Concepts** shows your concepts as [trees](#wholes-and-parts): each whole with its parts indented under it, biggest tree first, then *Not in a tree* with the rest. The number is how many cards ask about the concept. Click a name to see the concept [in its tree](#concept-trees), or the filter icon next to it to filter the list instead. *No concepts* lists the cards that don't link to any. |
 | **Filters** | A deck and a concept filter combine (for example, the *Regulatory capital* cards in *Finance::Banking*), and they also combine with the search and the source and note filters. The active ones show as chips above the list, each with its own ×; a concept chip's name shows the concept in its tree. The numbers next to each deck and concept count the cards that the other filters leave, and the ones with none are dimmed. |
-| **List** (middle) | The matching cards. **List** and **Map** at the top switch between rows and [a map](#the-list-as-a-map) of these cards under their concepts. As rows, the cards show as plain text. A card without an answer shows *No answer yet* in its place. **Compact** shows one line of question and one of answer; **Expanded** shows them in full, with the source, deck and note (each with its icon), the number of related cards, and **no id** when the card has no block id. A source that's a `[[link]]` opens its note when clicked, and the note's name opens the note at the card. Both show the card's Anki status (*Anki: new*, *Anki: changed*, *Synced with Anki*, *Anki: will be deleted*). The choice is remembered. |
+| **List** (middle) | The matching cards. **List** and **Map** at the top switch between rows and [a map](#the-list-as-a-map) of these cards under their concepts. As rows, the cards show as plain text. A card without an answer shows *No answer yet* in its place. **Compact** shows one line of question and one of answer; **Expanded** shows them in full, with the source, deck and note (each with its icon), the number of related cards, and **no id** when the card has no block id. A source that's a `[[link]]` opens its note when clicked, and the note's name opens the note at the card. Both show the card's Anki status (*Anki: new*, *Anki: changed*, *Synced with Anki*, *Anki: will be deleted*). The choice is remembered. Ctrl-click or Shift-click cards to [select several](#selecting-several-cards). |
 | **Concept tree or card map** (middle) | Clicking a concept shows it [in its tree](#concept-trees) in place of the list, and **Map** in the editor shows [the card's map](#the-card-map). **Flashcard bank** in the header, a filter or a search brings the list back. |
 | **Editor** (right) | Opens when you click a card, beside the list, a concept tree or a card map. |
 
@@ -193,14 +193,21 @@ The card goes right after the last line of that section (or of the note). If tha
 
 New cards start with the *New card prefix* from the settings, the source and related fields (empty ones as `[Field:: ]`), the deck if you gave one, the card tag, and a fresh block id.
 
+## Selecting several cards
+
+In the list (the **List** layout, on desktop), Ctrl-click a card (Cmd-click on Mac) to select it, or to unselect it; Shift-click another to select every card in between. A plain click still opens a card in the editor, and clears the selection.
+
+While cards are selected, a bar above the list says how many there are and how many have no block id. **Give ids** writes an id on each selected card that has none, the same as **Save** would, without changing anything else on their lines. If the card open in the editor has unsaved changes, it's left out so the edit isn't lost. **Clear** or Esc unselects.
+
 ## What the plugin writes, and when
 
-The plugin only writes when you click **Save** (or confirm a sync), and only these things:
+The plugin only writes when you click **Save** or **Give ids** (or confirm a sync), and only these things:
 
 1. **The edited card's line, rewritten in place.** Only the parts you changed are replaced; everything else on the line stays byte-for-byte the same, including indentation, other fields, tags, spacing and an id on its own line. A field the card doesn't have yet (for example the deck) is added after its last field, but only if you gave it a value.
 2. **A block id**, when the card has none: 6 random lowercase letters and digits, checked against every `^id` already in that note.
 3. **A block id on a related card**, when you link to a card that has none (the chip shows `+id`).
-4. **New cards**, appended to the end of a note.
+4. **Block ids on the cards you select**, when you click **Give ids** (see below): the same ids as Save, on the selected cards that have none. Nothing else on their lines changes.
+5. **New cards**, appended to the end of a note.
 
 The plugin never moves existing lines.
 

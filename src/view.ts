@@ -75,12 +75,15 @@ export class BankView extends ItemView {
   // list state
   private hitKeys: string[] = [];
   private listScroll = 0;
+  private picked = new Set<string>(); // cards selected with Ctrl/Cmd-click or Shift-click (by key)
+  private pickAnchor: string | null = null; // where a Shift-click range starts: the last card clicked
 
   // elements
   private crumbsEl!: HTMLElement;
   private conceptsEl!: HTMLElement;
   private sideEl!: HTMLElement;
   private listEl!: HTMLElement;
+  private pickBarEl!: HTMLElement;
   private countEl!: HTMLElement;
   private editorEl!: HTMLElement;
   private pageEl!: HTMLElement;
@@ -200,7 +203,15 @@ export class BankView extends ItemView {
       b.addEventListener("click", () => this.setDensity(mode));
       this.segBtns.push(b);
     }
-    this.listEl = listCol.createDiv({ cls: "bt-list" });
+    // The selected cards (Ctrl/Cmd-click, Shift-click) and what can be done with them.
+    this.pickBarEl = listCol.createDiv({ cls: "bt-pickbar" });
+    this.listEl = listCol.createDiv({ cls: "bt-list", attr: { tabindex: "-1" } });
+    this.registerDomEvent(this.listEl, "keydown", (e: KeyboardEvent) => {
+      if (e.key === "Escape" && this.picked.size) {
+        e.preventDefault();
+        this.clearPicked();
+      }
+    });
     // The page comes before the editor: when it takes the list's place, the editor stays on the right.
     this.pageEl = this.bodyEl.createDiv({ cls: "bt-page" });
     this.editorEl = this.bodyEl.createDiv({ cls: "bt-editor" });
@@ -717,7 +728,75 @@ export class BankView extends ItemView {
     } else {
       for (const c of hits) this.cardRow(this.listEl, c);
     }
+    if (this.cfg.listLayout === "map") this.picked.clear();
+    else for (const k of [...this.picked]) if (!this.hitKeys.includes(k)) this.picked.delete(k);
+    this.syncPicked();
     this.renderCrumbs();
+  }
+
+  /** Ctrl/Cmd-click: select or unselect one card. Shift-click: select every card from the last one clicked to this one. */
+  private pick(key: string, range: boolean): void {
+    const a = range && this.pickAnchor ? this.hitKeys.indexOf(this.pickAnchor) : -1;
+    const b = this.hitKeys.indexOf(key);
+    if (a >= 0 && b >= 0) {
+      for (const k of this.hitKeys.slice(Math.min(a, b), Math.max(a, b) + 1)) this.picked.add(k);
+    } else {
+      if (this.picked.has(key)) this.picked.delete(key);
+      else this.picked.add(key);
+      this.pickAnchor = key;
+    }
+    this.syncPicked();
+  }
+
+  private clearPicked(): void {
+    this.picked.clear();
+    this.syncPicked();
+  }
+
+  /** Mark the selected rows, and show the bar with how many there are and what to do with them (or hide it). */
+  private syncPicked(): void {
+    for (const row of Array.from(this.listEl.querySelectorAll<HTMLElement>(".bt-card[data-key]"))) {
+      row.toggleClass("is-picked", this.picked.has(row.getAttr("data-key") || ""));
+    }
+    const bar = this.pickBarEl;
+    bar.empty();
+    bar.toggleClass("is-on", this.picked.size > 0);
+    if (!this.picked.size) return;
+    const cards = this.pickedCards();
+    const noId = cards.filter((c) => !c.id).length;
+    bar.createSpan({ cls: "bt-pickbar-n", text: plural(cards.length, "card") + " selected" });
+    bar.createSpan({ cls: "bt-pickbar-ids", text: noId ? noId + " without an id" : "all have an id" });
+    const give = bar.createEl("button", { cls: "mod-cta", text: "Give ids" });
+    setTooltip(give, "Write a block id on each selected card that has none, as Save does. Nothing else on their lines changes.");
+    give.disabled = !noId;
+    give.addEventListener("click", () => { void this.giveIds(); });
+    const clear = bar.createEl("button", { text: "Clear" });
+    setTooltip(clear, "Unselect them (Esc)");
+    clear.addEventListener("click", () => this.clearPicked());
+  }
+
+  private pickedCards(): Card[] {
+    return this.hitKeys.filter((k) => this.picked.has(k)).map((k) => this.store.get(k)).filter((c): c is Card => !!c);
+  }
+
+  /** Give a block id to each selected card that has none, then unselect them. The open card is skipped if it has unsaved changes. */
+  private async giveIds(): Promise<void> {
+    const noId = this.pickedCards().filter((c) => !c.id);
+    const busy = this.dirty ? noId.find((c) => cardKey(c) === this.selKey) : undefined;
+    const todo = noId.filter((c) => c !== busy);
+    this.clearPicked();
+    const skipped = busy ? " The open card was skipped: it has unsaved changes." : "";
+    if (!todo.length) {
+      if (busy) new Notice("The open card has unsaved changes. Save or discard them first.");
+      return;
+    }
+    try {
+      const n = await this.store.assignIds(todo);
+      const missed = todo.length - n;
+      new Notice("Gave ids to " + plural(n, "card") + "." + (missed ? " " + plural(missed, "card") + " had changed in their note and were left as they are." : "") + skipped);
+    } catch (e) {
+      this.showError("while giving ids", e);
+    }
   }
 
   /**
@@ -897,7 +976,8 @@ export class BankView extends ItemView {
 
   private cardRow(parent: HTMLElement, c: Card): void {
     const key = cardKey(c);
-    const row = parent.createDiv({ cls: "bt-card" + (key === this.selKey ? " is-active" : "") });
+    const row = parent.createDiv({ cls: "bt-card" + (key === this.selKey ? " is-active" : "") + (this.picked.has(key) ? " is-picked" : "") });
+    row.setAttr("data-key", key);
     row.createDiv({ cls: "bt-card-q", text: readable(c.q) || "(no question)" });
     if (c.a.trim()) row.createDiv({ cls: "bt-card-a", text: readable(c.a) });
     else {
@@ -910,7 +990,16 @@ export class BankView extends ItemView {
     }
     const st = this.store.ankiStatus(c);
     if (st !== "none") row.createDiv({ cls: "bt-card-status is-" + st, text: ANKI_LABEL[st] });
-    row.addEventListener("click", () => this.selectCard(c));
+    row.addEventListener("mousedown", (e: MouseEvent) => { if (e.shiftKey) e.preventDefault(); }); // no text selection on Shift-click
+    row.addEventListener("click", (e: MouseEvent) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        this.pick(key, e.shiftKey);
+        return;
+      }
+      if (this.picked.size) this.clearPicked();
+      this.pickAnchor = key;
+      this.selectCard(c);
+    });
   }
 
   /**
