@@ -16,6 +16,7 @@ const GAP = 56; // horizontal gap between columns
 const VG = 8; // vertical gap between boxes
 const LINE = 14; // text line height
 const MAX_PER_CONCEPT = 8;
+const FOCUS_TOP = 240; // the open card starts no lower than this, so it's on screen when the map opens
 
 function svg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const el = document.createElementNS(NS, tag);
@@ -134,7 +135,8 @@ export function drawConceptMap(
   const H = Math.max(...bottoms, 0);
   const fLines = wrap(plain(focus.q) || "(no question)", 26, 5);
   const fh = fLines.length * LINE + 16;
-  const focusBox: Box = { x: 0, y: Math.max(0, H / 2 - fh / 2), w: FW, h: fh };
+  // Centered on a short map; on a tall one it stays near the top instead of halfway down, out of sight.
+  const focusBox: Box = { x: 0, y: Math.min(FOCUS_TOP, Math.max(0, H / 2 - fh / 2)), w: FW, h: fh };
   const W = rx + RW;
   const totalH = Math.max(H, focusBox.y + fh) + 4;
 

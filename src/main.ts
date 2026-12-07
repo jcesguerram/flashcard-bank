@@ -182,6 +182,14 @@ class BankSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
       }));
 
+    new Setting(el)
+      .setName("Split at a spaced hyphen")
+      .setDesc("A card's question and answer are split at the first spaced – or —. With this on, a spaced hyphen ( - ) also works when a card has neither. Turn it off if you write minus signs in plain text, as in \"If x - 1 = 0, what is x?\". Dashes inside links, inline code and math never split a card.")
+      .addToggle((t) => t.setValue(s.hyphenSplit !== false).onChange(async (v) => {
+        s.hyphenSplit = v;
+        await changed();
+      }));
+
     new Setting(el).setName("Field names").setHeading();
     el.createEl("p", {
       cls: "setting-item-description",

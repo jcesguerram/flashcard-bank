@@ -84,7 +84,7 @@ Any list item that carries the card tag (`#flashcard` by default):
 - What does [[Tier 2 capital]] measure? – Losses once the bank is no longer a going concern [Source:: [[Book.pdf]]] [Related:: ] [Deck:: Finance] #flashcard ^e57187
 ```
 
-- **Question and answer** are split on the first ` – ` or ` — ` (or, if there's none, the first ` - `), with a space on each side. Dashes inside a `[[link]]` don't count, so an alias like `[[Basel III|Basel III – overview]]` is safe. A spaced dash in the plain text of the question would be taken as the split: use a colon or parentheses there instead.
+- **Question and answer** are split on the first ` – ` or ` — ` (or, if there's none, the first ` - `), with a space on each side. Dashes inside a `[[link]]`, inline `` `code` `` or `$math$` don't count, so an alias like `[[Basel III|Basel III – overview]]` or a formula like `$x - 1 = 0$` is safe. A spaced dash in the plain text of the question would be taken as the split: use a colon or parentheses there instead, or, for minus signs written as plain text, turn off *Split at a spaced hyphen* in the settings.
 - **Fields** are inline fields (`[Name:: value]`). The three the plugin uses (source, related, deck) have configurable names (see *Field names*). Any other inline field on the line is left untouched.
 - **Block id**: the `^id` at the end of the card. A card whose id sits alone on the next line (no blank line in between) is read correctly too.
 - **A list marker or checkbox** before the question (`- `, `- [ ] `, `- [?] `…) is kept as is.
@@ -278,6 +278,7 @@ Everything else is never edited or deleted. That includes notes you made by hand
 | Card tag | `#flashcard` | The tag that marks a list item as a card |
 | Excluded folders | *(none)* | One folder per line; cards inside are ignored (e.g. your templates folder) |
 | New card prefix | `- ` | Text before the question on new cards (e.g. `- [?] ` for a custom checkbox) |
+| Split at a spaced hyphen | On | When a card has no ` – ` or ` — `, a spaced hyphen (` - `) splits question and answer. Turn it off if you write minus signs in plain text (`If x - 1 = 0, what is x?`) |
 | **Field names** | | |
 | Source | `Source` | Field for where the card comes from |
 | Related | `Related` | Field for direct links to other cards |

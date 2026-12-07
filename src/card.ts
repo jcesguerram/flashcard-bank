@@ -45,6 +45,12 @@ export interface ConnLink {
   alias: string;
 }
 
+/** How a card's question and answer are told apart. */
+export interface ParseOptions {
+  /** When there's no en or em dash, a spaced hyphen (" - ") splits question and answer too. Default: true. */
+  hyphen?: boolean;
+}
+
 export const FIELD_RE = /\[[^[\]]*::(?:\[\[[^\]]*\]\]|[^[\]])*\]/g;
 const LIST_RE = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)/;
 const NEW_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -75,7 +81,7 @@ export function splitLines(text: string): { lines: string[]; eol: string } {
 }
 
 /** Find every card in a note. Skips frontmatter and fenced code blocks. */
-export function parseCards(text: string, path: string, tag = "#flashcard"): Card[] {
+export function parseCards(text: string, path: string, tag = "#flashcard", opts: ParseOptions = {}): Card[] {
   const { lines } = splitLines(text);
   const cards: Card[] = [];
   let inFence = false;
@@ -117,13 +123,13 @@ export function parseCards(text: string, path: string, tag = "#flashcard"): Card
       end++;
     }
     const raw = lines.slice(i, end + 1).join("\n");
-    if (hasTag(raw, tag)) cards.push(readCard(raw, path, i, end, pm[1] ?? ""));
+    if (hasTag(raw, tag)) cards.push(readCard(raw, path, i, end, pm[1] ?? "", opts));
     i = end;
   }
   return cards;
 }
 
-export function readCard(raw: string, path: string, line: number, endLine: number, prefix: string): Card {
+export function readCard(raw: string, path: string, line: number, endLine: number, prefix: string, opts: ParseOptions = {}): Card {
   const body = raw.slice(prefix.length);
   const fields: Field[] = [];
   FIELD_RE.lastIndex = 0;
@@ -157,25 +163,34 @@ export function readCard(raw: string, path: string, line: number, endLine: numbe
   }
   const marks = [fields[0] ? fields[0].start : -1, firstTag, idStart].filter((x) => x >= 0);
   const leadEnd = marks.length ? Math.min(...marks) : body.length;
-  const { q, a, sep } = splitQA(body.slice(0, leadEnd));
+  const { q, a, sep } = splitQA(body.slice(0, leadEnd), opts.hyphen !== false);
   return { path, line, endLine, raw, prefix, body, leadEnd, q, a, sep, fields, tags, id, idStart };
 }
 
 /**
- * Links and embeds blanked out with a placeholder of the same length, so a dash
- * inside one (an alias like [[Basel III|Basel III – overview]]) is never taken
- * for the question/answer split. The placeholder isn't whitespace, so a link
- * right next to the dash isn't swallowed by the separator either.
+ * Links, embeds, inline code and inline math blanked out with a placeholder of
+ * the same length, so a dash inside one (an alias like [[Basel III|Basel III –
+ * overview]], `x - 1` or $x - 1 = 0$) is never taken for the question/answer
+ * split. The placeholder isn't whitespace, so a span right next to the dash
+ * isn't swallowed by the separator either. Math needs a non-space right inside
+ * each $, so amounts like "$5 - $10" aren't read as math.
  */
-function maskLinks(s: string): string {
-  return s.replace(/!?\[\[[^\]]*\]\]/g, (m) => "x".repeat(m.length));
+function maskSpans(s: string): string {
+  const blank = (m: string) => "x".repeat(m.length);
+  return s
+    .replace(/!?\[\[[^\]]*\]\]/g, blank)
+    .replace(/`[^`]*`/g, blank)
+    .replace(/\$\$[^$]*\$\$|\$(?=\S)[^$]*?\S\$/g, blank);
 }
 
-/** Split "question – answer" at the first spaced dash outside links (en or em dash first, then a hyphen). */
-export function splitQA(lead: string): { q: string; a: string; sep: string } {
+/**
+ * Split "question – answer" at the first spaced dash outside links, code and math:
+ * an en or em dash first, then (unless `hyphen` is off) a hyphen.
+ */
+export function splitQA(lead: string, hyphen = true): { q: string; a: string; sep: string } {
   const t = lead.replace(/\s+/g, " ").trim();
-  const masked = maskLinks(t);
-  const m = masked.match(SEP_RE) || masked.match(SEP_HYPHEN_RE);
+  const masked = maskSpans(t);
+  const m = masked.match(SEP_RE) || (hyphen ? masked.match(SEP_HYPHEN_RE) : null);
   if (!m || m.index === undefined) return { q: t, a: "", sep: "–" };
   return { q: t.slice(0, m.index).trim(), a: t.slice(m.index + m[0].length).trim(), sep: m[1] ?? "–" };
 }

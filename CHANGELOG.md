@@ -2,6 +2,22 @@
 
 All notable changes to Flashcard Bank are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 — 2026-12-07
+
+### New
+
+- **Dashes in math and code don't split a card.** A dash inside inline code (`` `a - b` ``) or inline math (`$x - 1 = 0$`) is never taken for the question/answer split, the same as a dash inside a link.
+- **Setting: Split at a spaced hyphen.** On by default, as before: when a card has no ` – ` or ` — `, a spaced hyphen (` - `) separates the question from the answer. Turn it off if you write minus signs in plain text ("If x - 1 = 0, what is x?"); then only ` – ` and ` — ` split a card.
+
+### Changed
+
+- **Calmer trees.** Concepts in a tree are plain text now. The pill is kept for the selected concept and for the parts no card asks about yet (orange), so those gaps stand out.
+
+### Fixed
+
+- **The card map opens with the card in view.** On a tall map (a card whose concepts have many cards), the open card was drawn halfway down, below the first screen. It now starts near the top; short maps still center it.
+- **Loops in trees stay put.** When concepts only point at each other (each one's card names the other as a part) and nothing sits above them, the tree now starts from the one with the most parts, then by name. Before, it depended on the order of the notes, so renaming a note could turn the tree around.
+
 ## 2.0.0 — 2026-11-29
 
 Concepts now form knowledge trees, and the map moved to the center of the bank: one tab, with the decks and concepts on the left, the list, a concept's tree or a card's map in the middle, and the editor on the right. It's a major version because concept pages and the map under the list are gone (see *Removed*). Your cards and settings carry over as they are: there's nothing to change in your notes.

@@ -99,6 +99,15 @@ const shape = (n: TreeNode): any => [n.key, n.cards, n.children.map(shape)];
   eq(f.loose.length, 0, "and nothing left loose");
 }
 {
+  // The top of a loop doesn't depend on the order of the notes: most parts first, then by name.
+  const ab = card("ab", ["Aprendizaje"], ["Memoria", "Práctica"]);
+  const ba = card("ba", ["Memoria"], ["Aprendizaje", "Recuerdo"]);
+  eq(buildForest(buildModel([ab, ba])).trees.map((t) => t.key), ["Aprendizaje"], "a loop starts from the concept with the most parts, then by name");
+  eq(buildForest(buildModel([ba, ab])).trees.map((t) => t.key), ["Aprendizaje"], "whatever order its notes come in");
+  const m = buildModel([card("1", ["A"], ["B"]), card("2", ["B"], ["A", "C"])]);
+  eq(buildForest(m).trees.map((t) => t.key), ["B"], "the concept with more parts goes on top, even when it comes second");
+}
+{
   const m = buildModel([card("1", ["Big"], ["p1", "p2", "p3"]), card("2", ["Small"], ["q1"])]);
   eq(buildForest(m).trees.map((t) => t.key), ["Big", "Small"], "bigger trees first");
   const m2 = buildModel([card("1", ["B"], ["b1"]), card("2", ["A"], ["a1"])]);

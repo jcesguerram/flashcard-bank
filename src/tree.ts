@@ -131,7 +131,8 @@ export function keysOf(n: TreeNode): string[] {
 /**
  * Every tree and every loose concept of a set of cards. Trees start at the wholes that are nobody's
  * part (biggest tree first); wholes caught in a loop (A's part is B and B's part is A) start a tree
- * of their own. `compare` breaks ties (by name, say).
+ * of their own, from the one with the most parts (then by `compare`), so the top of a loop doesn't
+ * depend on the order of the notes. `compare` breaks ties (by name, say).
  */
 export function buildForest(m: Model, compare: (a: string, b: string) => number = (a, b) => a.localeCompare(b)): Forest {
   const trees: TreeNode[] = [];
@@ -143,7 +144,9 @@ export function buildForest(m: Model, compare: (a: string, b: string) => number 
   };
   const hasKids = (k: string) => (m.kids.get(k) || []).length > 0;
   for (const k of m.concepts) if (hasKids(k) && !(m.parents.get(k) || []).length) add(k);
-  for (const k of m.concepts) if (!covered.has(k) && hasKids(k)) add(k);
+  const parts = (k: string) => (m.kids.get(k) || []).length;
+  const loops = m.concepts.filter((k) => !covered.has(k) && hasKids(k)).sort((a, b) => parts(b) - parts(a) || compare(a, b));
+  for (const k of loops) if (!covered.has(k)) add(k);
   trees.sort((a, b) => size(b) - size(a) || compare(a.key, b.key));
   const loose = m.concepts
     .filter((k) => !covered.has(k))

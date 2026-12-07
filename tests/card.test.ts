@@ -162,6 +162,22 @@ for (const c of cards) eq(rewriteCard(c, same(c)), c.raw, "unchanged rewrite is 
   eq(ed, "- What is [[Basel III|Basel III – overview]]? – The Basel Committee's capital standard #flashcard ^bas001", "editing its answer keeps the question intact");
 }
 
+// ── Dashes inside code and math, and the hyphen setting ────────────────────
+{
+  const qa = (l: string, hyphen = true) => { const r = splitQA(l, hyphen); return [r.q, r.a, r.sep]; };
+  eq(qa("If $x - 1 = 0$, what is x? - 1"), ["If $x - 1 = 0$, what is x?", "1", "-"], "a hyphen inside inline math is not the split");
+  eq(qa("What does `a - b` return? – The difference"), ["What does `a - b` return?", "The difference", "–"], "a dash inside inline code is not the split");
+  eq(qa("Is $a – b$ the same as $b – a$? – No"), ["Is $a – b$ the same as $b – a$?", "No", "–"], "en dashes inside math are skipped too");
+  eq(qa("From $5 - $10"), ["From $5", "$10", "-"], "amounts with a space inside the $ signs aren't taken for math");
+  eq(qa("If x - 1 = 0, what is x?", false), ["If x - 1 = 0, what is x?", "", "–"], "with the hyphen off, a minus sign in plain text stays in the question");
+  eq(qa("If x - 1 = 0, what is x? – 1", false), ["If x - 1 = 0, what is x?", "1", "–"], "with the hyphen off, an en dash still splits");
+  const off = parseCards("- [?] If x - 1 = 0, what is x? #flashcard", "N.md", "#flashcard", { hyphen: false })[0]!;
+  eq([off.q, off.a], ["If x - 1 = 0, what is x?", ""], "parseCards passes the setting on");
+  eq(rewriteCard(off, same(off)), off.raw, "such a card rewrites unchanged");
+  const on = parseCards("- [?] If x - 1 = 0, what is x? #flashcard", "N.md")[0]!;
+  eq([on.q, on.a], ["If x", "1 = 0, what is x?"], "by default a spaced hyphen still splits, as before");
+}
+
 // ── Sections: where new cards go ───────────────────────────────────────────
 {
   const note = [

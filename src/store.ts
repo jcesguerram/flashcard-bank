@@ -5,7 +5,7 @@
 import { App, TFile, debounce, normalizePath } from "obsidian";
 import { AnkiMap, SyncCard, hashContent, toAnkiText } from "./sync";
 import {
-  Card, CardEdit, ConnLink, SectionRef, parseCards, rewriteCard, replaceCard, insertCard, newCardLine,
+  Card, CardEdit, ConnLink, ParseOptions, SectionRef, parseCards, rewriteCard, replaceCard, insertCard, newCardLine,
   idsInText, newId, fieldValue, getField, parseLinks, safeAlias, plainValue, textLinks,
 } from "./card";
 
@@ -39,6 +39,7 @@ export interface Settings {
   tag: string;
   exclude: string[];
   newPrefix: string;
+  hyphenSplit: boolean; // with no en or em dash, a spaced hyphen also splits question and answer
   lastNote: string;
   fields: FieldNames;
   listLayout: "list" | "map"; // the card list as rows, or as a map of the cards' concepts
@@ -65,6 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tag: "#flashcard",
   exclude: [],
   newPrefix: "- ",
+  hyphenSplit: true,
   lastNote: "",
   fields: { ...DEFAULT_FIELDS },
   anki: { ...DEFAULT_ANKI },
@@ -151,6 +153,11 @@ export class CardStore {
 
   constructor(private app: App, private settings: () => Settings) {}
 
+  /** How cards are read from notes, from the settings. */
+  private parseOpts(): ParseOptions {
+    return { hyphen: this.settings().hyphenSplit !== false };
+  }
+
   get f(): FieldNames {
     return { ...DEFAULT_FIELDS, ...this.settings().fields };
   }
@@ -192,7 +199,7 @@ export class CardStore {
     const next = new Map<string, Card[]>();
     for (const f of this.app.vault.getMarkdownFiles()) {
       if (this.excluded(f.path) || !this.mayHaveCards(f)) continue;
-      const cards = parseCards(await this.app.vault.cachedRead(f), f.path, this.settings().tag);
+      const cards = parseCards(await this.app.vault.cachedRead(f), f.path, this.settings().tag, this.parseOpts());
       if (cards.length) next.set(f.path, cards);
     }
     this.byPath = next;
@@ -205,7 +212,7 @@ export class CardStore {
     const had = this.byPath.has(file.path);
     if (this.excluded(file.path) || (!had && !this.mayHaveCards(file))) return;
     const text = data !== undefined ? data : await this.app.vault.cachedRead(file);
-    const cards = parseCards(text, file.path, this.settings().tag);
+    const cards = parseCards(text, file.path, this.settings().tag, this.parseOpts());
     if (cards.length) this.byPath.set(file.path, cards);
     else this.byPath.delete(file.path);
     this.changed();
