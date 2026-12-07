@@ -1,7 +1,7 @@
 // The "Flashcard Bank" tab: decks and concepts panel; card list (as rows or as a map), a concept in its
 // knowledge tree, or a card's map in the middle; editor on the right.
 
-import { ItemView, Notice, TFile, ViewStateResult, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { ItemView, Notice, TFile, ViewStateResult, WorkspaceLeaf, normalizePath, setIcon, setTooltip } from "obsidian";
 import { Card, SectionRef, headingsOf, rewriteCard, newCardLine, plainValue, safeAlias, newId, parseLinks } from "./card";
 import { AnkiStatus, CardStore, Concept, Draft, SaveError, SectionState, cardKey, pathOfKey } from "./store";
 import { InlineSuggest } from "./suggest";
@@ -649,6 +649,16 @@ export class BankView extends ItemView {
     this.renderPage();
   }
 
+  /** From a tree's orange dot: the list, filtered to the concept's cards that have no answer yet. */
+  private showUnanswered(key: string): void {
+    this.concept = key;
+    this.unanswered = true;
+    this.leavePage();
+    this.renderConcepts();
+    this.renderList();
+    this.renderPage();
+  }
+
   /** Show only the cards without an answer (combines with every other filter). */
   private setUnanswered(on: boolean): void {
     this.unanswered = on;
@@ -731,6 +741,26 @@ export class BankView extends ItemView {
     };
     for (const n of [...forest.trees, ...forest.loose]) this.drawNode(box, n, ctx, 0);
     if (forest.none.length) this.drawNoConcept(box, forest.none, ctx);
+    this.treeLegend(box);
+  }
+
+  /** A one-line key to the orange marks, above a tree that has any of them. */
+  private treeLegend(box: HTMLElement): void {
+    const dot = !!box.querySelector(".bt-tdot");
+    const gap = !!box.querySelector(".bt-tnode.is-hollow");
+    if (!dot && !gap) return;
+    const el = createDiv({ cls: "bt-tlegend" });
+    if (dot) {
+      const item = el.createSpan({ cls: "bt-tlegend-item" });
+      item.createSpan({ cls: "bt-tdot" });
+      item.appendText("has a card with no answer yet (click the dot to see which)");
+    }
+    if (gap) {
+      const item = el.createSpan({ cls: "bt-tlegend-item" });
+      item.createSpan({ cls: "bt-tlegend-gap" });
+      item.appendText("a part no card asks about yet");
+    }
+    box.parentElement?.insertBefore(el, box);
   }
 
   // ── Trees ────────────────────────────────────────────────────────────────
@@ -783,10 +813,15 @@ export class BankView extends ItemView {
     name.setAttr("title", sel ? k.name : "Show " + k.name + " in its tree");
     name.addEventListener("click", () => this.openPage(n.key));
     const count = row.createSpan({ cls: "bt-tcount", text: String(asks.length) });
-    count.setAttr("title", asks.length ? plural(asks.length, "card") + " ask about it" : "No card asks about it yet");
-    if (asks.some((x) => !this.store.get(x)?.a.trim())) {
+    setTooltip(count, asks.length ? plural(asks.length, "card") + " ask about it" : "No card asks about it yet");
+    const blank = asks.filter((x) => !this.store.get(x)?.a.trim()).length;
+    if (blank) {
       const dot = row.createSpan({ cls: "bt-tdot" });
-      dot.setAttr("title", "A card here has no answer yet");
+      setTooltip(dot, (blank === 1 ? "A card here has no answer yet" : blank + " cards here have no answer yet") + ". Click to list " + (blank === 1 ? "it" : "them") + ".");
+      dot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.showUnanswered(n.key);
+      });
     }
     const body = node.createDiv({ cls: "bt-tbody" });
     if (open) {
@@ -1080,6 +1115,7 @@ export class BankView extends ItemView {
         this.renderPage();
       },
     }, 0);
+    this.treeLegend(box);
   }
 
   /** The open card's map: its concepts, and the other cards about each. */

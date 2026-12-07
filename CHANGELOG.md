@@ -7,6 +7,7 @@ All notable changes to Flashcard Bank are recorded here. Versions follow [Semant
 ### New
 
 - **Dashes in math and code don't split a card.** A dash inside inline code (`` `a - b` ``) or inline math (`$x - 1 = 0$`) is never taken for the question/answer split, the same as a dash inside a link.
+- **What the orange marks mean, on screen.** A tree with an orange dot or outline now has a one-line key above it. The dot and the counts use Obsidian's own tooltips, and clicking the dot lists that concept's cards that have no answer yet.
 - **Setting: Split at a spaced hyphen.** On by default, as before: when a card has no ` – ` or ` — `, a spaced hyphen (` - `) separates the question from the answer. Turn it off if you write minus signs in plain text ("If x - 1 = 0, what is x?"); then only ` – ` and ` — ` split a card.
 
 ### Changed

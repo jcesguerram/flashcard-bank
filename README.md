@@ -148,7 +148,7 @@ Clicking a concept anywhere (in the left panel, a tree, an answer, the editor's 
 
 - **The whole tree, drawn downward**: from the top of the tree the concept belongs to, each concept with the number of cards that ask about it, and its parts below it. The header shows the path from the top, each step clickable, and *part of* under the title goes one level up. A concept in no tree shows on its own.
 - **Cards**: the concept you're on shows its cards; the arrow next to any other concept shows or hides its cards. Click a question to open the card in the editor (the tree stays, with the card marked); the **+** shows its answer, where linked concepts are clickable too. A card without an answer shows *No answer yet* with an **Answer it** link. When you open a card from elsewhere and click one of its concepts, the tree unfolds to show where the card is.
-- **Gaps**: a part that no card asks about yet has 0 and an orange outline; when it's the concept you're on, the page names the cards that list it as a part. A dot next to a concept means one of its cards has no answer yet.
+- **Gaps**: a part that no card asks about yet has 0 and an orange outline; when it's the concept you're on, the page names the cards that list it as a part. A dot next to a concept means one of its cards has no answer yet; click it to list them. A key above the tree explains both marks.
 - **Open note** opens the concept's note (or **Create note**, if it doesn't exist yet).
 
 ## The list as a map
