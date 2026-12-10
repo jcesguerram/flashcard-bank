@@ -60,11 +60,63 @@ const shape = (n: TreeNode): any => [n.key, n.cards, n.children.map(shape)];
   ]);
   const t = treeFrom(m, "ES");
   eq(shape(t), ["ES", ["dims", "es-dep"], [
-    ["Pervasiveness", ["both"], []],
     ["Permanence", ["perm-in-es", "perm-hope", "both"], []],
+    ["Pervasiveness", ["both"], []],
     ["Personalization", [], []],
   ]], "a card about a concept and its part shows under the part; one about two parts shows under both");
   eq(size(t), 4, "size counts the concepts");
+}
+
+// ── A whole and its part in the same question ───────────────────────────────
+{
+  const types = card("types", ["Credit risk"], ["Expected loss", "Unexpected loss"]);
+  const calc = card("calc", ["Expected loss", "Credit risk"], ["PD", "EAD", "LGD"]);
+  for (const [order, cards] of [["types first", [types, calc]], ["calc first", [calc, types]]] as const) {
+    const m = buildModel([...cards]);
+    eq(m.kids.get("Credit risk"), ["Expected loss", "Unexpected loss"], `the answer's concepts aren't parts of the whole too (${order})`);
+    eq(m.kids.get("Expected loss"), ["PD", "EAD", "LGD"], `they're parts of the part, the more precise whole (${order})`);
+    eq(m.parents.get("PD"), ["Expected loss"], `and the part is their only whole (${order})`);
+    eq(m.named.get("LGD"), ["calc"], `the card still names them (${order})`);
+    eq(shape(treeFrom(m, "Credit risk")), ["Credit risk", ["types"], [
+      ["Expected loss", ["calc"], [["PD", [], []], ["EAD", [], []], ["LGD", [], []]]],
+      ["Unexpected loss", [], []],
+    ]], `so they hang under the part in the tree (${order})`);
+  }
+  const alone = buildModel([calc]);
+  eq([alone.kids.get("Expected loss"), alone.kids.get("Credit risk")], [["PD", "EAD", "LGD"], ["PD", "EAD", "LGD"]],
+    "when nothing makes one concept a part of the other, both are wholes, as before");
+}
+{
+  const m = buildModel([card("wx", ["W"], ["X"]), card("xy", ["X"], ["Y"]), card("wy", ["W", "Y"], ["Z"])]);
+  eq([m.kids.get("Y"), m.kids.get("W")], [["Z"], ["X"]], "a part further down counts too");
+}
+{
+  const m = buildModel([card("own", ["A", "B"], ["C"]), card("cb", ["C"], ["B"])]);
+  eq([m.kids.get("A"), m.kids.get("B")], [["C"], ["C"]], "a card's own links don't make one of its question's concepts a part of another");
+}
+{
+  const m = buildModel([card("ab", ["A"], ["B"]), card("ba", ["B"], ["A"]), card("x", ["A", "B"], ["C"])]);
+  eq([m.kids.get("A"), m.kids.get("B")], [["B", "C"], ["A", "C"]], "in a loop (each a part of the other), both stay wholes");
+}
+
+// ── Parts in reading order ──────────────────────────────────────────────────
+{
+  const m = buildModel([
+    card("dims", ["ES"], ["Pervasiveness", "Permanence", "Personalization"]),
+    card("perm", ["Permanence", "ES"]),
+    card("perv", ["Pervasiveness", "ES"]),
+    card("pers", ["Personalization", "ES"]),
+  ]);
+  eq(treeFrom(m, "ES").children.map((c) => c.key), ["Permanence", "Pervasiveness", "Personalization"],
+    "parts follow the order in which the cards first ask about them, not the order an answer lists them");
+}
+{
+  const m = buildModel([card("w", ["W"], ["B", "A"]), card("x", ["X"]), card("b", ["B"]), card("ax", ["A"], ["X"])]);
+  eq(treeFrom(m, "W").children.map((c) => c.key), ["A", "B"], "a part comes in where the first card about it, or about anything under it, comes");
+}
+{
+  const m = buildModel([card("w", ["W"], ["Gap", "A", "Gap 2"]), card("a", ["A"])]);
+  eq(treeFrom(m, "W").children.map((c) => c.key), ["A", "Gap", "Gap 2"], "parts no card asks about yet go last, in the order they came");
 }
 
 // ── Deeper trees, loops, and the forest ─────────────────────────────────────
@@ -88,8 +140,8 @@ const shape = (n: TreeNode): any => [n.key, n.cards, n.children.map(shape)];
   eq(findTree(f, "Retrieval practice")?.key, "Retrieval practice", "a loose concept is its own one-concept tree");
   eq(findTree(f, "Unknown"), null, "an unknown concept has no tree");
   eq(outline(f).map((r) => r.key + ":" + r.depth + (r.inTree ? "" : "*")),
-    ["Solvency ratio:0", "RC:1", "CET1:2", "AT1:2", "T2:2", "Credit risk:1", "Market risk:1", "Spaced repetition:0*", "Retrieval practice:0*"],
-    "the outline lists each tree top-down, then the loose concepts");
+    ["Solvency ratio:0", "RC:1", "T2:2", "CET1:2", "AT1:2", "Credit risk:1", "Market risk:1", "Spaced repetition:0*", "Retrieval practice:0*"],
+    "the outline lists each tree top-down (parts with cards first), then the loose concepts");
 }
 {
   const m = buildModel([card("ab", ["A"], ["B"]), card("ba", ["B"], ["A"]), card("bc", ["B"], ["C"])]);

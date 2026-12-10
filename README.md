@@ -122,6 +122,8 @@ These two cards make a tree three levels deep: Capital ratio → Regulatory capi
 
 - **Which cards a concept has.** A card asks about the concepts its question links. When the question links none, the card asks about its answer's concepts instead, and they aren't parts of anything.
 - **Where a card shows.** A card that asks about a concept and one of its parts shows under the part, the more precise place. One that asks about two parts shows under both.
+- **A whole and its part in one question.** When a question links a concept and one of its parts, the concepts its answer links become parts of the part only, for the same reason. "How is [[Expected loss]] calculated in [[Credit risk]]? – [[Probability of default]] × [[Exposure at default]] × [[Loss given default]]" puts the three under Expected loss, once another card makes Expected loss a part of Credit risk.
+- **Order.** A concept's parts are listed in the order your cards first ask about them, or about anything under them, going through your notes line by line. Parts no card asks about yet come last. Under each concept, its cards keep the order of your notes too.
 - **Parts of several wholes.** A concept can be a part of more than one whole; it then shows in each tree. Loops (A's part is B, and B's part is A) are fine too: each concept shows once per tree.
 - **Gaps.** A part that no card asks about yet shows with 0 and an orange outline, so you see where to write next.
 - **Concepts in no tree** (neither a whole nor a part) are listed apart, after the trees.
@@ -153,7 +155,7 @@ Clicking a concept anywhere (in the left panel, a tree, an answer, the editor's 
 
 ## The list as a map
 
-**Map**, at the top of the list, shows the listed cards under their concepts: the trees these cards make, then the concepts in no tree, then *No concept* with the cards that link none. It's drawn like a concept tree, but it only uses the cards in the list. So picking a source in **Filter** and switching to **Map** gives you the structure of what you took from that source, and a deck or a search works the same way.
+**Map**, at the top of the list, shows the listed cards under their concepts: the trees these cards make, then the concepts in no tree, then *No concept* with the cards that link none. It's drawn like a concept tree, but it only uses the cards in the list. So picking a source in **Filter** and switching to **Map** gives you the structure of what you took from that source, in the order you wrote its cards, and a deck or a search works the same way.
 
 ![A source's cards as a map: the tree they make, with one answer showing](images/source-map.png)
 

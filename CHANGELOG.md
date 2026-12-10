@@ -2,6 +2,13 @@
 
 All notable changes to Flashcard Bank are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 — 2026-12-09
+
+### Changed
+
+- **Parts in the order of your notes.** In every tree (the concepts panel, a concept's tree and the list's Map), a concept's parts now follow the order in which your cards first ask about them, or about anything under them, instead of the order an answer happened to list them. Parts no card asks about yet come last. So a source's Map follows the order in which you wrote its cards.
+- **A whole and its part in one question.** When a card's question links a concept and one of its parts, the concepts its answer links are now parts of the part only, the more precise place, the same place the card itself shows. Before, they were also parts of the whole and showed straight under it, so the question couldn't link both.
+
 ## 2.1.0 — 2026-12-07
 
 ### New

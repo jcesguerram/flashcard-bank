@@ -1,7 +1,9 @@
 // Knowledge trees, read from the links in the cards. The concepts a card's question links are
 // the whole; the concepts only its answer links are that whole's parts. So "What are the three
 // components of [[Regulatory capital]]? – [[Common Equity Tier 1]], [[Additional Tier 1]] and
-// [[Tier 2 capital]]" makes the three parts of Regulatory capital.
+// [[Tier 2 capital]]" makes the three parts of Regulatory capital. When a question links a concept
+// and one of its parts, the answer's concepts are parts of the part only (the more precise whole).
+// In a tree, parts follow the order in which the cards first ask about them.
 //
 // Pure functions on concept and card keys (no Obsidian objects), so they're easy to test.
 
@@ -25,6 +27,8 @@ export interface Model {
   concepts: string[];
   /** The cards that link no concept. */
   none: string[];
+  /** Card → its position among the cards given (the order of the notes, line by line). */
+  order: Map<string, number>;
 }
 
 export interface TreeNode {
@@ -49,34 +53,89 @@ function push(m: Map<string, string[]>, k: string, v: string): void {
   else if (!l.includes(v)) l.push(v);
 }
 
+/** A card that names parts: the concepts its question links (the wholes) and the ones only its answer links. */
+interface Naming {
+  card: string;
+  wholes: string[];
+  parts: string[];
+}
+
 /** Wholes, parts and the cards about each concept, from the cards' links (in the cards' order). */
 export function buildModel(cards: CardSides[]): Model {
-  const m: Model = { kids: new Map(), parents: new Map(), about: new Map(), named: new Map(), concepts: [], none: [] };
+  const m: Model = { kids: new Map(), parents: new Map(), about: new Map(), named: new Map(), concepts: [], none: [], order: new Map() };
   const seen = new Set<string>();
   const meet = (k: string) => {
     if (seen.has(k)) return;
     seen.add(k);
     m.concepts.push(k);
   };
-  for (const c of cards) {
+  const namings: Naming[] = [];
+  cards.forEach((c, i) => {
+    m.order.set(c.key, i);
     const a = c.a.filter((k) => !c.q.includes(k));
     c.q.forEach(meet);
     a.forEach(meet);
     if (!c.q.length && !a.length) {
       m.none.push(c.key);
-      continue;
+      return;
     }
     for (const k of c.q.length ? c.q : a) push(m.about, k, c.key);
-    if (!c.q.length) continue;
-    for (const part of a) {
-      push(m.named, part, c.key);
-      for (const whole of c.q) {
+    if (!c.q.length || !a.length) return;
+    for (const part of a) push(m.named, part, c.key);
+    namings.push({ card: c.key, wholes: c.q, parts: a });
+  });
+  const precise = preciseWholes(namings);
+  for (const n of namings) {
+    const wholes = precise.get(n.card) || n.wholes;
+    for (const part of n.parts) {
+      for (const whole of wholes) {
         push(m.kids, whole, part);
         push(m.parents, part, whole);
       }
     }
   }
   return m;
+}
+
+/**
+ * For each card whose question links a concept and one of its parts (directly or further down),
+ * the wholes its answer's concepts belong to: the question's concepts with none of the others below
+ * them. "How is [[Expected loss]] calculated in [[Credit risk]]? – [[PD]] × [[EAD]] × [[LGD]]" makes
+ * PD, EAD and LGD parts of Expected loss only, once another card makes Expected loss a part of
+ * Credit risk. What's below what comes from the other cards, so a card can't nest its own concepts;
+ * a loop (each below the other) leaves every whole in place.
+ */
+function preciseWholes(namings: Naming[]): Map<string, string[]> {
+  // whole → part → the cards that name it
+  const graph = new Map<string, Map<string, string[]>>();
+  for (const n of namings) {
+    for (const w of n.wholes) {
+      const parts = graph.get(w) || new Map<string, string[]>();
+      graph.set(w, parts);
+      for (const p of n.parts) push(parts, p, n.card);
+    }
+  }
+  /** Whether `to` is below `from`, through links named by cards other than `card`. */
+  const below = (from: string, to: string, card: string): boolean => {
+    const stack = [from];
+    const visited = new Set([from]);
+    for (let k = stack.pop(); k !== undefined; k = stack.pop()) {
+      for (const [p, by] of graph.get(k) || new Map<string, string[]>()) {
+        if (visited.has(p) || !by.some((c) => c !== card)) continue;
+        if (p === to) return true;
+        visited.add(p);
+        stack.push(p);
+      }
+    }
+    return false;
+  };
+  const out = new Map<string, string[]>();
+  for (const n of namings) {
+    if (n.wholes.length < 2) continue;
+    const keep = n.wholes.filter((w) => !n.wholes.some((o) => o !== w && below(w, o, n.card) && !below(o, w, n.card)));
+    if (keep.length && keep.length < n.wholes.length) out.set(n.card, keep);
+  }
+  return out;
 }
 
 /**
@@ -92,7 +151,24 @@ export function treeFrom(m: Model, root: string): TreeNode {
   };
   const tree = grow(root);
   placeCards(tree, m);
+  readingOrder(tree, m);
   return tree;
+}
+
+/**
+ * Puts each concept's parts in the order the cards first ask about them, or about anything under
+ * them (the order of the notes, line by line); parts no card asks about yet go last, as they came.
+ * Returns where the node's own subtree starts.
+ */
+function readingOrder(n: TreeNode, m: Model): number {
+  const at = (c: string) => m.order.get(c) ?? Infinity;
+  const starts = new Map(n.children.map((ch) => [ch, readingOrder(ch, m)] as const));
+  const start = (ch: TreeNode) => starts.get(ch) ?? Infinity;
+  n.children.sort((a, b) => (start(a) === start(b) ? 0 : start(a) < start(b) ? -1 : 1));
+  let first = Infinity;
+  for (const c of m.about.get(n.key) || []) first = Math.min(first, at(c));
+  for (const ch of n.children) first = Math.min(first, start(ch));
+  return first;
 }
 
 /** A card asking about a concept and one of its parts shows under the part only: the more precise place. */

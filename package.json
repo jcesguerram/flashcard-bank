@@ -1,6 +1,6 @@
 {
 	"name": "flashcard-bank",
-	"version": "2.1.0",
+	"version": "2.2.0",
 	"description": "Browse, organize and edit flashcards written as list items in your Obsidian notes.",
 	"main": "main.js",
 	"type": "module",
